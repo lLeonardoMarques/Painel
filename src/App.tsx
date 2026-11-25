@@ -20,6 +20,7 @@ const RecebimentoRemunerado = lazy(() => import("./components/RecebimentoRemuner
 const QuadroPessoal = lazy(() => import("./components/headcount/QuadroPessoal"));
 const ClassificacaoQuadro = lazy(() => import("./components/headcount/ClassificacaoQuadro"));
 const PremissasHC = lazy(() => import("./components/headcount/PremissasHC"));
+const DimensionamentoHC = lazy(() => import("./components/headcount/DimensionamentoHC"));
 
 function CarregandoTela() {
   return (
@@ -528,6 +529,8 @@ export default function App() {
         {currentPage === "headcount/quadro" && (
           <QuadroPessoal theme={theme} onPageChange={setCurrentPage} podeClassificar={user?.role === "admin"} />
         )}
+
+        {currentPage === "headcount/dimensionamento" && <DimensionamentoHC theme={theme} />}
 
         {currentPage === "headcount/premissas" && (
           <PremissasHC theme={theme} podeEditar={user?.role === "admin"} showNotification={showNotification} />
