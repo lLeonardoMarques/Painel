@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, RefreshCw, X } from "lucide-react";
 import { apiFetch } from "../../services/api";
 
 // ---------------------------------------------------------------------------
-// Dimensionamento HC · Necessário × quadro — API /api/headcount/dimensionamento do backend gestao-ppcp.
+// Dimensionamento HC · Projeção × quadro — API /api/headcount/dimensionamento do backend gestao-ppcp.
 // Demanda = capacidade dos CDs (veículos inbound + remunerados, caixas fracionadas e fechadas) do mês;
 // premissas e produtividade (medição de 2 meses antes) da tela Premissas; quadro = último carregado até o mês,
 // só quem está classificado como produtivo.
@@ -35,6 +35,8 @@ const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "o
 const mesBR = (s?: string | null) => (s ? `${MESES[Number(s.slice(5, 7)) - 1]}/${s.slice(0, 4)}` : "—");
 const n = (v: number | null | undefined, casas = 1) =>
   v == null ? "—" : v.toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas });
+/** Projeção em pessoas inteiras. */
+const inteiro = (v: number | null | undefined) => (v == null ? null : Math.round(v));
 const pct = (v: number | null | undefined) => (v == null ? "—" : `${(v * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`);
 
 interface Props {
@@ -72,15 +74,15 @@ export default function DimensionamentoHC({ theme = "dark" }: Props) {
   }, [mes, recarregar]);
 
   const totais = useMemo(() => CARGOS.map((c) => {
-    let necessario = 0, quadro = 0, incompleto = false;
+    let projecao = 0, quadro = 0, incompleto = false;
     for (const cd of dados?.cds || []) {
       const x = cd.comparativo.find((k) => k.cargo === c.v);
       if (!x) continue;
       quadro += x.quadro;
       if (x.necessario == null) incompleto = true;
-      else necessario += x.necessario;
+      else projecao += inteiro(x.necessario)!;
     }
-    return { ...c, necessario, quadro, incompleto };
+    return { ...c, projecao, quadro, incompleto };
   }), [dados]);
 
   const alternar = (cd: number) => setAberto((s) => {
@@ -96,9 +98,10 @@ export default function DimensionamentoHC({ theme = "dark" }: Props) {
   const btn = "inline-flex h-9 items-center gap-2 rounded-xl bg-slate-500/10 hover:bg-slate-500/15 text-slate-700 dark:text-slate-200 px-3.5 text-xs font-semibold disabled:opacity-50 cursor-pointer transition-colors";
   const th = "px-2.5 py-2.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500 dark:text-slate-400 select-none";
   const optCls = isDark ? "bg-slate-900 text-slate-100" : "";
+  // diferença = quadro − projeção: projeção maior que o quadro fica verde; menor, vermelho
   const corDif = (d: number | null) =>
-    d == null ? "text-slate-400" : d < -0.5 ? "text-red-600 dark:text-red-400" : d > 0.5 ? "text-emerald-600 dark:text-emerald-400" : "text-slate-600 dark:text-slate-300";
-  const sinal = (d: number | null) => (d == null ? "—" : `${d > 0 ? "+" : ""}${n(d)}`);
+    d == null ? "text-slate-400" : d < -0.5 ? "text-emerald-600 dark:text-emerald-400" : d > 0.5 ? "text-red-600 dark:text-red-400" : "text-slate-600 dark:text-slate-300";
+  const sinal = (d: number | null) => (d == null ? "—" : `${d > 0 ? "+" : ""}${n(d, 0)}`);
 
   return (
     <div className="w-full flex-1 flex flex-col min-h-0 overflow-y-auto overflow-x-hidden p-3 sm:p-4 lg:p-5 text-slate-900 dark:text-slate-100">
@@ -106,9 +109,9 @@ export default function DimensionamentoHC({ theme = "dark" }: Props) {
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">Dimensionamento HC</p>
-            <h1 className="mt-1 text-2xl font-semibold tracking-tight">Necessário × quadro</h1>
+            <h1 className="mt-1 text-2xl font-semibold tracking-tight">Projeção × quadro</h1>
             <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-              Pessoas necessárias pela capacidade do mês, comparadas com o quadro produtivo.
+              Projeção de pessoas pela capacidade do mês, comparada com o quadro produtivo.
               {dados && ` Produtividade medida em ${mesBR(addMes(dados.mes, -dados.defasagemProdutividadeMeses))}.`}
             </p>
           </div>
@@ -139,12 +142,12 @@ export default function DimensionamentoHC({ theme = "dark" }: Props) {
           <>
             <section className="grid gap-4 md:grid-cols-3">
               {totais.map((t) => {
-                const dif = t.quadro - t.necessario;
+                const dif = t.quadro - t.projecao;
                 return (
                   <div key={t.v} className={painel}>
                     <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500 dark:text-slate-400">{t.t}</p>
                     <div className="mt-2 flex items-baseline gap-4 tabular-nums">
-                      <div><span className="text-2xl font-semibold">{n(t.necessario, 0)}</span><span className="ml-1 text-xs text-slate-500">necessário</span></div>
+                      <div><span className="text-2xl font-semibold">{n(t.projecao, 0)}</span><span className="ml-1 text-xs text-slate-500">projeção</span></div>
                       <div><span className="text-2xl font-semibold">{t.quadro.toLocaleString("pt-BR")}</span><span className="ml-1 text-xs text-slate-500">no quadro</span></div>
                     </div>
                     <p className={`mt-1 text-sm font-semibold ${corDif(dif)}`}>
@@ -171,7 +174,7 @@ export default function DimensionamentoHC({ theme = "dark" }: Props) {
                       <tr>
                         {CARGOS.map((c) => (
                           <Fragment key={c.v}>
-                            <th className={`${th} text-right`}>Necessário</th>
+                            <th className={`${th} text-right`}>Projeção</th>
                             <th className={`${th} text-right`}>Quadro</th>
                             <th className={`${th} text-right`}>Diferença</th>
                           </Fragment>
@@ -189,11 +192,13 @@ export default function DimensionamentoHC({ theme = "dark" }: Props) {
                             <td className="px-2.5 py-2 text-slate-500">{cd.mesQuadro ? mesBR(cd.mesQuadro) : <span className="text-amber-600">sem quadro</span>}</td>
                             {CARGOS.map((c, i) => {
                               const x = cd.comparativo.find((k) => k.cargo === c.v)!;
+                              const projecao = inteiro(x.necessario);
+                              const diferenca = projecao == null ? null : x.quadro - projecao;
                               return (
                                 <Fragment key={c.v}>
-                                  <td className="px-2.5 py-2 text-right font-mono">{x.necessario == null ? <span className="text-amber-600" title="Falta premissa: abra o CD">falta premissa</span> : n(x.necessario)}</td>
+                                  <td className="px-2.5 py-2 text-right font-mono">{x.necessario == null ? <span className="text-amber-600" title="Falta premissa: abra o CD">falta premissa</span> : n(projecao, 0)}</td>
                                   <td className="px-2.5 py-2 text-right font-mono">{x.quadro}</td>
-                                  <td className={`px-2.5 py-2 text-right font-mono font-semibold ${corDif(x.diferenca)} ${i === CARGOS.length - 1 ? "rounded-r-xl" : ""}`}>{sinal(x.diferenca)}</td>
+                                  <td className={`px-2.5 py-2 text-right font-mono font-semibold ${corDif(diferenca)} ${i === CARGOS.length - 1 ? "rounded-r-xl" : ""}`}>{sinal(diferenca)}</td>
                                 </Fragment>
                               );
                             })}
@@ -213,7 +218,7 @@ export default function DimensionamentoHC({ theme = "dark" }: Props) {
               )}
               <p className="mt-4 text-xs text-slate-500 dark:text-slate-400">
                 Carga do dia = total do mês na capacidade ÷ dias trabalhados. Horas = carga ÷ produtividade;
-                pessoas = horas ÷ jornada; necessário = pessoas ÷ (1 − absenteísmo − férias). Empilhadeira soma armazenagem
+                pessoas = horas ÷ jornada; projeção = pessoas ÷ (1 − absenteísmo − férias), arredondada. Empilhadeira soma armazenagem
                 (pallets recebidos), ressuprimento (caixas fracionadas ÷ caixas por pallet) e pallet fechado (caixas fechadas ÷
                 caixas por pallet). Quadro: último carregado até o mês, só quem está classificado como produtivo
                 (Conferente Recebimento, Operador de CD Separação, Operador de Empilhadeira).
@@ -255,7 +260,7 @@ function Detalhe({ cd }: { cd: CdDim }) {
                 <th className={th}>Pessoas</th>
                 <th className={th}>Absent.</th>
                 <th className={th}>Férias</th>
-                <th className={th}>Necessário</th>
+                <th className={th}>Projeção</th>
               </tr>
             </thead>
             <tbody>
@@ -277,7 +282,7 @@ function Detalhe({ cd }: { cd: CdDim }) {
                   <td className="px-2 py-1.5 text-right font-mono">{n(k.pessoas)}</td>
                   <td className="px-2 py-1.5 text-right font-mono">{pct(k.absenteismo)}</td>
                   <td className="px-2 py-1.5 text-right font-mono">{pct(k.ferias)}</td>
-                  <td className="px-2 py-1.5 text-right font-mono font-semibold">{n(k.hc)}</td>
+                  <td className="px-2 py-1.5 text-right font-mono font-semibold">{n(inteiro(k.hc), 0)}</td>
                 </tr>
               ))}
             </tbody>

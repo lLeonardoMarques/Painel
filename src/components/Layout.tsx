@@ -114,7 +114,7 @@ const REMUNERADO_NAV: NavItem[] = [
 ];
 // Dimensionamento HC: quadro de pessoal padronizado (todos veem) e classificação dos cargos (só ADM)
 const HEADCOUNT_NAV: NavItem[] = [
-  { id: "headcount/dimensionamento", label: "Necessário × quadro", icon: Scale, hint: "Pessoas necessárias pela capacidade" },
+  { id: "headcount/dimensionamento", label: "Projeção × quadro", icon: Scale, hint: "Projeção de pessoas pela capacidade" },
   { id: "headcount/quadro", label: "Quadro de pessoal", icon: UsersRound, hint: "Pessoas por CD, cargo e turno" },
   { id: "headcount/premissas", label: "Premissas", icon: SlidersVertical, hint: "Jornada, absenteísmo e produtividade" },
   { id: "headcount/classificacao", label: "Classificação", icon: Tags, hint: "Cargos e códigos de CD" },

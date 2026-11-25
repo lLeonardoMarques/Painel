@@ -9,6 +9,7 @@ import { apiFetch } from "../../services/api";
 // ---------------------------------------------------------------------------
 
 interface Premissa { cd: number; categoria: string; cargo: string; item: string; valor: number }
+interface CdPremissa { cd: number; ativo: boolean }
 interface Produtividade { cd: number; categoria: string; processo: string; mes: string; valor: number }
 
 const CARGOS = [
@@ -104,7 +105,7 @@ function Celula({ valor, pct, pode, onSalvar, dica, sufixo }: {
 
 export default function PremissasHC({ theme = "dark", podeEditar = false, showNotification }: Props) {
   const isDark = theme === "dark";
-  const [cds, setCds] = useState<number[]>([]);
+  const [cds, setCds] = useState<CdPremissa[]>([]);
   const [cd, setCd] = useState<number | null>(null);
   const [premissas, setPremissas] = useState<Premissa[]>([]);
   const [prods, setProds] = useState<Produtividade[]>([]);
@@ -119,10 +120,10 @@ export default function PremissasHC({ theme = "dark", podeEditar = false, showNo
   useEffect(() => {
     (async () => {
       try {
-        const [lista, p] = await Promise.all([chamar<number[]>("/premissas/cds"), chamar<{ defasagemProdutividadeMeses: number }>("/parametros")]);
+        const [lista, p] = await Promise.all([chamar<CdPremissa[]>("/premissas/cds"), chamar<{ defasagemProdutividadeMeses: number }>("/parametros")]);
         setCds(lista);
         setDefasagem(p.defasagemProdutividadeMeses);
-        setCd((atual) => atual ?? (lista.includes(1965) ? 1965 : lista[0] ?? null));
+        setCd((atual) => atual ?? (lista.some((c) => c.cd === 1965) ? 1965 : lista[0]?.cd ?? null));
       } catch (e: any) {
         setErro(e.message);
         setCarregando(false);
@@ -177,6 +178,16 @@ export default function PremissasHC({ theme = "dark", podeEditar = false, showNo
     } catch (e: any) {
       setErro(e.message);
       throw e;
+    }
+  };
+  const ativo = cds.find((c) => c.cd === cd)?.ativo ?? true;
+  const salvarAtivo = async (valor: boolean) => {
+    try {
+      await chamar("/premissas/cds", { method: "PUT", body: JSON.stringify({ cd, ativo: valor }) });
+      setCds((l) => l.map((c) => (c.cd === cd ? { ...c, ativo: valor } : c)));
+      showNotification?.(valor ? `✅ CD ${cd} volta a entrar no dimensionamento` : `✅ CD ${cd} fora do dimensionamento`);
+    } catch (e: any) {
+      setErro(e.message);
     }
   };
   const salvarDefasagem = async (n: number) => {
@@ -237,7 +248,7 @@ export default function PremissasHC({ theme = "dark", podeEditar = false, showNo
             <div>
               <label htmlFor="hc-cd" className={rot}>CD</label>
               <select id="hc-cd" value={cd ?? ""} onChange={(e) => setCd(Number(e.target.value))} className={campo}>
-                {cds.map((c) => <option key={c} value={c} className={optCls}>{c}</option>)}
+                {cds.map((c) => <option key={c.cd} value={c.cd} className={optCls}>{c.cd}{c.ativo ? "" : " (fora do cálculo)"}</option>)}
               </select>
             </div>
             <button type="button" className={btn} onClick={() => void carregar()} disabled={carregando} aria-label="Atualizar">
@@ -250,6 +261,22 @@ export default function PremissasHC({ theme = "dark", podeEditar = false, showNo
           <div className="flex items-center justify-between gap-3 rounded-xl bg-red-500/10 px-4 py-3 text-xs text-red-700 dark:text-red-300">
             <span>Erro: {erro}</span>
             <button type="button" onClick={() => setErro(null)} aria-label="Fechar" className="cursor-pointer"><X className="h-4 w-4" /></button>
+          </div>
+        )}
+
+        {cd != null && (
+          <div className={`flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3 text-xs ${ativo ? "bg-slate-500/5 text-slate-600 dark:text-slate-300" : "bg-amber-500/10 text-amber-800 dark:text-amber-300"}`}>
+            <span>
+              {ativo
+                ? `O CD ${cd} entra no dimensionamento (tela Projeção × quadro).`
+                : `O CD ${cd} está fora do dimensionamento: não aparece na tela Projeção × quadro. As premissas ficam guardadas.`}
+            </span>
+            {podeEditar && (
+              <label className="flex cursor-pointer items-center gap-2 font-semibold">
+                <input type="checkbox" checked={ativo} onChange={(e) => void salvarAtivo(e.target.checked)} className="h-4 w-4 accent-blue-600" />
+                Entra no dimensionamento
+              </label>
+            )}
           </div>
         )}
 
