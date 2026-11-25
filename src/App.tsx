@@ -17,6 +17,9 @@ const ProjecaoOcupacaoCD = lazy(() => import("./components/ProjecaoOcupacaoCD"))
 const PainelPFA = lazy(() => import("./components/pfa/PainelPFA"));
 const Parametros = lazy(() => import("./components/Parametros"));
 const RecebimentoRemunerado = lazy(() => import("./components/RecebimentoRemunerado"));
+const QuadroPessoal = lazy(() => import("./components/headcount/QuadroPessoal"));
+const ClassificacaoQuadro = lazy(() => import("./components/headcount/ClassificacaoQuadro"));
+const PremissasHC = lazy(() => import("./components/headcount/PremissasHC"));
 
 function CarregandoTela() {
   return (
@@ -217,7 +220,7 @@ export default function App() {
     }
 
     // 🔥 Não-admin não pode acessar Controle de Usuários nem os parâmetros da projeção
-    if (user.role !== "admin" && (currentPage === "user-control" || currentPage === "parametros")) {
+    if (user.role !== "admin" && (currentPage === "user-control" || currentPage === "parametros" || currentPage === "headcount/classificacao")) {
       setCurrentPage(DEFAULT_PAGE);
       return;
     }
@@ -520,6 +523,18 @@ export default function App() {
             showNotification={showNotification}
             onPageChange={setCurrentPage}
           />
+        )}
+
+        {currentPage === "headcount/quadro" && (
+          <QuadroPessoal theme={theme} onPageChange={setCurrentPage} podeClassificar={user?.role === "admin"} />
+        )}
+
+        {currentPage === "headcount/premissas" && (
+          <PremissasHC theme={theme} podeEditar={user?.role === "admin"} showNotification={showNotification} />
+        )}
+
+        {currentPage === "headcount/classificacao" && user?.role === "admin" && (
+          <ClassificacaoQuadro theme={theme} showNotification={showNotification} />
         )}
 
         {currentPage === "parametros" && user?.role === "admin" && (

@@ -32,6 +32,9 @@ import {
   Home,
   Wallet,
   Inbox,
+  UsersRound,
+  Tags,
+  SlidersVertical,
   PlusCircle,
   ListChecks,
 } from "lucide-react";
@@ -108,6 +111,13 @@ const REMUNERADO_NAV: NavItem[] = [
   { id: "remunerado/nova", label: "Nova solicitação", icon: PlusCircle, hint: "Pedir veículos remunerados" },
   { id: "remunerado/todas", label: "Todas as solicitações", icon: ListChecks, hint: "Histórico completo" },
 ];
+// Dimensionamento HC: quadro de pessoal padronizado (todos veem) e classificação dos cargos (só ADM)
+const HEADCOUNT_NAV: NavItem[] = [
+  { id: "headcount/quadro", label: "Quadro de pessoal", icon: UsersRound, hint: "Pessoas por CD, cargo e turno" },
+  { id: "headcount/premissas", label: "Premissas", icon: SlidersVertical, hint: "Jornada, absenteísmo e produtividade" },
+  { id: "headcount/classificacao", label: "Classificação", icon: Tags, hint: "Cargos e códigos de CD" },
+];
+
 /** Só ADM e Gestão de Abastecimento pedem remunerado. */
 const podePedirRemunerado = (role?: string) => role === "admin" || role === "ga";
 
@@ -153,7 +163,8 @@ export default function Layout({
   const [pfaModoAberto, setPfaModoAberto] = useState(() => currentPage.split("/")[1] || "planejamento");
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [tooltip, setTooltip] = useState<{ label: string; top: number } | null>(null);
-  const [flyout, setFlyout] = useState<{ group: "analytics" | "pfa" | "remunerado"; top: number } | null>(null);
+  const [flyout, setFlyout] = useState<{ group: "analytics" | "pfa" | "remunerado" | "headcount"; top: number } | null>(null);
+  const [headcountOpen, setHeadcountOpen] = useState(() => currentPage.startsWith("headcount/"));
   const [remuneradoOpen, setRemuneradoOpen] = useState(() => currentPage.startsWith("remunerado/"));
 
   const dark = theme === "dark";
@@ -165,6 +176,11 @@ export default function Layout({
     [user?.role]
   );
   const remuneradoActive = currentPage.startsWith("remunerado/");
+  const headcountNav = useMemo(
+    () => HEADCOUNT_NAV.filter((i) => i.id !== "headcount/classificacao" || user?.role === "admin"),
+    [user?.role]
+  );
+  const headcountActive = currentPage.startsWith("headcount/");
   const analyticsActive = ANALYTICS_PAGES.has(currentPage);
   const pfaActive = currentPage.startsWith("pfa/");
   const displayName = user?.name || user?.username || "Operador";
@@ -190,6 +206,7 @@ export default function Layout({
   useEffect(() => {
     if (ANALYTICS_PAGES.has(currentPage)) setAnalyticsOpen(true);
     if (currentPage.startsWith("remunerado/")) setRemuneradoOpen(true);
+    if (currentPage.startsWith("headcount/")) setHeadcountOpen(true);
     if (currentPage.startsWith("pfa/")) {
       setPfaOpen(true);
       setPfaModoAberto(currentPage.split("/")[1]);
@@ -235,9 +252,10 @@ export default function Layout({
       PFA_MENU.forEach((g) => g.itens.forEach((i) => list.push({ ...i, section: `PFA · ${g.label}` })));
     }
     remuneradoNav.forEach((i) => list.push({ ...i, section: "Recebimento remunerado" }));
+    headcountNav.forEach((i) => list.push({ ...i, section: "Dimensionamento HC" }));
     if (isAdmin) ADMIN_NAV.forEach((i) => list.push({ ...i, section: "Administração" }));
     return list;
-  }, [canAnalytics, isAdmin, remuneradoNav]);
+  }, [canAnalytics, isAdmin, remuneradoNav, headcountNav]);
 
   const currentLabel = useMemo(() => {
     const found = searchable.find((s) => s.id === currentPage);
@@ -334,7 +352,7 @@ export default function Layout({
 
   /** Grupo recolhível (Analítico, PFA). No menu compacto abre um painel flutuante ao lado. */
   const renderGroup = (
-    key: "analytics" | "pfa" | "remunerado",
+    key: "analytics" | "pfa" | "remunerado" | "headcount",
     label: string,
     Icon: IconType,
     content: React.ReactNode,
@@ -574,6 +592,20 @@ export default function Layout({
                 remuneradoNav.length
               )}
             </div>
+            {sectionLabel("Dimensionamento HC", compact)}
+            <div className="space-y-0.5">
+              {renderGroup(
+                "headcount",
+                "Dimensionamento HC",
+                UsersRound,
+                <>{headcountNav.map((item) => renderLink(item, false, true))}</>,
+                headcountOpen,
+                setHeadcountOpen,
+                headcountActive,
+                compact,
+                headcountNav.length
+              )}
+            </div>
           </>
         )}
 
@@ -730,13 +762,21 @@ export default function Layout({
             >
               <LayoutGroup id="flyout">
                 <p className="px-3 pb-1.5 pt-1 text-[11px] font-semibold text-slate-900 dark:text-slate-100">
-                  {flyout.group === "analytics" ? "Analítico" : flyout.group === "remunerado" ? "Remunerado" : "PFA"}
+                  {flyout.group === "analytics"
+                    ? "Analítico"
+                    : flyout.group === "remunerado"
+                    ? "Remunerado"
+                    : flyout.group === "headcount"
+                    ? "Dimensionamento HC"
+                    : "PFA"}
                 </p>
                 <div className="space-y-0.5">
                   {flyout.group === "analytics"
                     ? ANALYTICS_NAV.map((item) => renderLink(item, false, true))
                     : flyout.group === "remunerado"
                     ? remuneradoNav.map((item) => renderLink(item, false, true))
+                    : flyout.group === "headcount"
+                    ? headcountNav.map((item) => renderLink(item, false, true))
                     : renderPfa(true)}
                 </div>
               </LayoutGroup>
