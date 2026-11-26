@@ -2264,11 +2264,11 @@ ${cdLines}
                 <br />
                 Recebimento CD
               </h2>
-              {agendasAtualizadoEm && (
+              {/* {agendasAtualizadoEm && (
                 <div style={{ fontSize: 10, opacity: 0.7, marginTop: 4 }} title="Arquivo de agendamento mais recente gravado pelo robô">
                   arquivo de {new Date(agendasAtualizadoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
                 </div>
-              )}
+              )} */}
             </div>
             {data.cds.map((cd) => {
               if (cd.agendas.semDados) {
@@ -2360,11 +2360,11 @@ ${cdLines}
                 <br />
                 Recebimento
               </h2>
-              {backlogAtualizadoEm && (
+              {/* {backlogAtualizadoEm && (
                 <div style={{ fontSize: 10, opacity: 0.7, marginTop: 4 }} title="Arquivo de backlog mais recente gravado pelo robô">
                   arquivo de {new Date(backlogAtualizadoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
                 </div>
-              )}
+              )} */}
             </div>
             {data.cds.map((cd) => {
               const atraso = cd.backlogRecebimento.senhasAtraso;

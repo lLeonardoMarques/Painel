@@ -594,7 +594,7 @@ export default function Layout({
                 remuneradoNav.length
               )}
             </div>
-            {sectionLabel("Dimensionamento HC", compact)}
+            {/* {sectionLabel("Dimensionamento HC", compact)}
             <div className="space-y-0.5">
               {renderGroup(
                 "headcount",
@@ -607,7 +607,7 @@ export default function Layout({
                 compact,
                 headcountNav.length
               )}
-            </div>
+            </div> */}
           </>
         )}
 
