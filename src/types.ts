@@ -144,6 +144,10 @@ export interface StatusCdGerencial {
     senhasAtraso: number;
     diffDiaAnterior: number;
     topFornecedores: FornecedorBacklog[];
+    /** fornecedores em backlog além dos 3 mostrados (vindo do banco) */
+    outrosFornecedores?: number;
+    /** true = backlog vindo do banco (arquivo diário), sem edição manual */
+    doBanco?: boolean;
   };
   backlogFaturamento: {
     percentual: number;

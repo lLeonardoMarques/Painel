@@ -53,6 +53,15 @@ interface AgendaCdApi {
   outrasAcima: number;
 }
 
+/** Backlog de recebimento do dia de um CD (GET /api/backlog-recebimento/resumo, gravado pelo robô do CSV). */
+interface BacklogCdApi {
+  cd: number;
+  total: number;
+  fornecedoresEmBacklog: number;
+  topFornecedores: { fornecedor: string; nome: string; categorias: string; qtd: number }[];
+  outrosFornecedores: number;
+}
+
 interface PainelGerencialProps {
   theme?: "light" | "dark";
   showNotification?: (msg: string) => void;
@@ -605,6 +614,10 @@ export default function PainelGerencial({
   // true quando a API de agendas respondeu (mesmo sem dados): aí não usamos mais a base de exemplo
   const [agendasCarregadas, setAgendasCarregadas] = useState(false);
   const [agendasAtualizadoEm, setAgendasAtualizadoEm] = useState<string | null>(null);
+  // Backlog de recebimento do dia, por CD (CSV diário gravado pelo robô; CD sem linha = sem backlog)
+  const [backlogDia, setBacklogDia] = useState<Record<number, BacklogCdApi>>({});
+  const [backlogCarregado, setBacklogCarregado] = useState(false);
+  const [backlogAtualizadoEm, setBacklogAtualizadoEm] = useState<string | null>(null);
 
   // Estado do Modal de Edição Manual
   const [showEditorModal, setShowEditorModal] = useState(false);
@@ -655,6 +668,7 @@ export default function PainelGerencial({
         ...(override || {}),
         ocupacao: cd.ocupacao, // 1º Quadrante 100% fiel à API externa (http://10.210.1.242:8090/api/resumo)
         agendas: cd.agendas, // Agendas travadas: vêm do arquivo de agendamento (robô), sem edição manual
+        backlogRecebimento: backlogCarregado ? cd.backlogRecebimento : override?.backlogRecebimento || cd.backlogRecebimento,
         statusGeral: (manualStatus || override?.statusGeral || cd.statusGeral) as "NORMAL" | "ATENÇÃO" | "CRÍTICO",
       };
 
@@ -678,6 +692,21 @@ export default function PainelGerencial({
       } else if (agendasCarregadas) {
         // sem agenda importada para o dia: nada de número de exemplo
         merged.agendas = { percentual: 0, previstas: 0, capacidade: 0, alertaCategorias: [], semDados: true };
+      }
+
+      // Backlog do dia vindo do banco (CSV diário): vale mais que a base de exemplo e a edição manual
+      const backlogDb = backlogDia[cdNum];
+      if (backlogDb) {
+        merged.backlogRecebimento = {
+          senhasAtraso: backlogDb.total,
+          diffDiaAnterior: 0,
+          topFornecedores: backlogDb.topFornecedores.map((f) => ({ nome: f.nome, senhasAtrasadas: f.qtd })),
+          outrosFornecedores: backlogDb.outrosFornecedores,
+          doBanco: true,
+        };
+      } else if (backlogCarregado) {
+        // sem linha do CD no arquivo do dia: sem backlog
+        merged.backlogRecebimento = { senhasAtraso: 0, diffDiaAnterior: 0, topFornecedores: [], outrosFornecedores: 0, doBanco: true };
       }
 
       // Garantia de cálculo automático de % Agenda: Prevista (hoje) ÷ Capacidade × 100
@@ -722,7 +751,7 @@ export default function PainelGerencial({
       ...(globalOverrides.dataReferencia ? { dataReferencia: globalOverrides.dataReferencia } : {}),
       cds: mergedCds,
     };
-  }, [apiRawItems, isRegionais, customOverrides, globalOverrides, manualStatusOverrides, agendasDia, agendasCarregadas, podeEditar]);
+  }, [apiRawItems, isRegionais, customOverrides, globalOverrides, manualStatusOverrides, agendasDia, agendasCarregadas, backlogDia, backlogCarregado, podeEditar]);
 
   const updateCd = (cdIndex: number, updater: (cd: StatusCdGerencial) => StatusCdGerencial) => {
     const targetCd = data.cds[cdIndex];
@@ -868,10 +897,27 @@ export default function PainelGerencial({
     }
   }, []);
 
+  // Backlog de recebimento do dia: GET /api/backlog-recebimento/resumo (backend gestao-ppcp)
+  const fetchBacklog = useCallback(async () => {
+    try {
+      const r = await fetch("/api/backlog-recebimento/resumo", { headers: { Accept: "application/json" }, cache: "no-store" });
+      if (!r.ok) return;
+      const json = await r.json();
+      const porCd: Record<number, BacklogCdApi> = {};
+      for (const c of json.cds || []) porCd[Number(c.cd)] = c;
+      setBacklogDia(porCd);
+      setBacklogCarregado(true);
+      setBacklogAtualizadoEm(json.atualizadoEm || null);
+    } catch (err) {
+      console.warn("Backlog de recebimento do dia indisponível:", err);
+    }
+  }, []);
+
   // Função para buscar dados da API http://10.210.1.242:8090/api/resumo
   const fetchResumoData = useCallback(async (notifyOnSuccess: boolean = false) => {
     setIsRefreshing(true);
     void fetchAgendas();
+    void fetchBacklog();
     let success = false;
     let source: "LIVE" | "CACHE" = "CACHE";
 
@@ -971,11 +1017,11 @@ export default function PainelGerencial({
           "pt-BR"
         )}/${cd.ocupacao.total.toLocaleString("pt-BR")} pos.)
 • Agendas: ${cd.agendas.semDados ? "sem agenda importada para hoje" : `${formatPercent(cd.agendas.percentual)}% (${cd.agendas.previstas} prev. / ${cd.agendas.capacidade} cap.)`}
-• Backlog Recebimento: ${cd.backlogRecebimento.senhasAtraso} senhas (${
-          cd.backlogRecebimento.diffDiaAnterior > 0
-            ? `+${cd.backlogRecebimento.diffDiaAnterior}`
-            : cd.backlogRecebimento.diffDiaAnterior
-        } vs. ontem)
+• Backlog Recebimento: ${cd.backlogRecebimento.senhasAtraso} senhas${
+          cd.backlogRecebimento.topFornecedores.length
+            ? ` (${cd.backlogRecebimento.topFornecedores.slice(0, 3).map((f) => `${f.nome} ${f.senhasAtrasadas}`).join(", ")})`
+            : ""
+        }
 • Backlog Faturamento: ${formatPercent(cd.backlogFaturamento.percentual)}% (${cd.backlogFaturamento.backlogPrevisto14h.toLocaleString(
           "pt-BR"
         )} / ${cd.backlogFaturamento.capacidade.toLocaleString("pt-BR")})`;
@@ -2314,18 +2360,22 @@ ${cdLines}
                 <br />
                 Recebimento
               </h2>
+              {backlogAtualizadoEm && (
+                <div style={{ fontSize: 10, opacity: 0.7, marginTop: 4 }} title="Arquivo de backlog mais recente gravado pelo robô">
+                  arquivo de {new Date(backlogAtualizadoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
+                </div>
+              )}
             </div>
             {data.cds.map((cd) => {
               const atraso = cd.backlogRecebimento.senhasAtraso;
-              const diff = cd.backlogRecebimento.diffDiaAnterior;
               const statusColor = atraso > 300 ? "var(--bad)" : atraso > 100 ? "var(--warn)" : "var(--ok)";
               const statusClass = atraso > 300 ? "bad" : atraso > 100 ? "warn" : "ok";
-              const topFornecedores = (cd.backlogRecebimento.topFornecedores || [])
+              const todos = [...(cd.backlogRecebimento.topFornecedores || [])]
                 .sort((a, b) => b.senhasAtrasadas - a.senhasAtrasadas);
+              const topFornecedores = todos.slice(0, 3); // destaca só os 3 com mais backlog
               const hasSuppliers = topFornecedores.length > 0;
-              const hasMore = topFornecedores.length > 3;
-              const qtdExtra = hasMore ? topFornecedores.length - 3 : 0;
-              const diffSign = diff > 0 ? `+${diff}` : `${diff}`;
+              const qtdExtra = (cd.backlogRecebimento.outrosFornecedores ?? 0) + Math.max(0, todos.length - 3);
+              const hasMore = qtdExtra > 0;
               return (
                 <div key={`backlog-rec-${cd.cd}`} className="cell">
                   <div
@@ -2335,7 +2385,7 @@ ${cdLines}
                     {atraso.toLocaleString("pt-BR")}
                   </div>
                   <div className="big-caption">
-                    senhas em atraso · {diffSign} vs. dia anterior
+                    senhas em backlog
                   </div>
                   {hasSuppliers ? (
                     <div
@@ -2356,7 +2406,7 @@ ${cdLines}
                     </div>
                   ) : (
                     <div className="alert-box neutral">
-                      <div className="alert-title">Sem fornecedores relevantes em atraso</div>
+                      <div className="alert-title">{atraso > 0 ? "Sem fornecedores relevantes em atraso" : "Sem backlog de recebimento hoje"}</div>
                     </div>
                   )}
                 </div>
@@ -3150,133 +3200,56 @@ ${cdLines}
                       </div>
                     </section>
 
-                    {/* Backlog Recebimento */}
+                    {/* Backlog Recebimento: somente leitura (CSV diário gravado pelo robô) */}
                     <section
                       className={`border rounded-xl p-4 transition-colors ${
                         isDark ? "border-slate-800 bg-slate-800/40" : "border-slate-200 bg-slate-50/50"
                       }`}
                     >
-                      <h4
-                        className={`text-xs font-black uppercase tracking-wide mb-3 ${
-                          isDark ? "text-slate-200" : "text-slate-700"
-                        }`}
-                      >
-                        🚚 Backlog Recebimento
-                      </h4>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
-                        <Field
-                          isDark={isDark}
-                          label="Senhas em Atraso"
-                          type="number"
-                          value={data.cds[editorTab].backlogRecebimento.senhasAtraso}
-                          onChange={(v) =>
-                            updateCd(editorTab, (cd) => {
-                              cd.backlogRecebimento.senhasAtraso = parseInt(v) || 0;
-                              return cd;
-                            })
-                          }
-                        />
-                        <Field
-                          isDark={isDark}
-                          label="Diferença vs. Dia Anterior (+ ou -)"
-                          type="number"
-                          value={data.cds[editorTab].backlogRecebimento.diffDiaAnterior}
-                          onChange={(v) =>
-                            updateCd(editorTab, (cd) => {
-                              cd.backlogRecebimento.diffDiaAnterior = parseInt(v) || 0;
-                              return cd;
-                            })
-                          }
-                        />
+                      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                        <h4
+                          className={`text-xs font-black uppercase tracking-wide ${
+                            isDark ? "text-slate-200" : "text-slate-700"
+                          }`}
+                        >
+                          🚚 Backlog Recebimento
+                        </h4>
+                        <span
+                          className="inline-flex items-center gap-1 rounded bg-slate-500/10 px-2 py-0.5 text-[10px] font-bold text-slate-500 dark:text-slate-400"
+                          title="O backlog vem do arquivo diário (CSV) importado no banco e não pode ser editado aqui"
+                        >
+                          <Lock className="w-3 h-3" /> Somente leitura · arquivo de backlog
+                        </span>
                       </div>
-
-                      {/* Fornecedores em Atraso (Backlog) */}
-                      <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-700">
-                        <div className="flex items-center justify-between mb-2">
-                          <span
-                            className={`text-[11px] font-bold uppercase ${
-                              isDark ? "text-slate-300" : "text-slate-600"
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <span className={`block text-[10px] font-bold uppercase tracking-wide mb-1 ${isDark ? "text-slate-400" : "text-slate-500"}`}>
+                            Senhas em backlog
+                          </span>
+                          <div
+                            className={`px-2 py-1 text-xs font-mono border rounded ${
+                              isDark ? "bg-slate-900/60 border-slate-700 text-slate-300" : "bg-slate-100 border-slate-200 text-slate-600"
                             }`}
                           >
-                            Top Fornecedores em Backlog / Atraso
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateCd(editorTab, (cd) => {
-                                const list = [...(cd.backlogRecebimento.topFornecedores || [])];
-                                list.push({ nome: "Novo Fornecedor", senhasAtrasadas: 15 });
-                                cd.backlogRecebimento.topFornecedores = list;
-                                return cd;
-                              })
-                            }
-                            className="text-xs px-2.5 py-1 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 hover:bg-blue-500/25 font-bold flex items-center gap-1 cursor-pointer transition-colors"
-                          >
-                            <Plus className="w-3 h-3" /> Inserir Fornecedor de Backlog
-                          </button>
+                            {data.cds[editorTab].backlogRecebimento.senhasAtraso.toLocaleString("pt-BR")}
+                          </div>
                         </div>
-                        <div className="space-y-2">
-                          {(data.cds[editorTab].backlogRecebimento.topFornecedores || []).map((forn, fi) => (
-                            <div key={fi} className="flex items-center gap-2">
-                              <input
-                                type="text"
-                                value={forn.nome}
-                                onChange={(e) =>
-                                  updateCd(editorTab, (cd) => {
-                                    const list = [...(cd.backlogRecebimento.topFornecedores || [])];
-                                    if (list[fi]) list[fi] = { ...list[fi], nome: e.target.value };
-                                    cd.backlogRecebimento.topFornecedores = list;
-                                    return cd;
-                                  })
-                                }
-                                placeholder="Nome do Fornecedor (ex: Unilever, Ambev, Nestlé)"
-                                className={`flex-1 px-2 py-1 text-xs border rounded ${
-                                  isDark
-                                    ? "bg-slate-800 border-slate-700 text-white"
-                                    : "bg-white border-slate-300 text-slate-900"
-                                }`}
-                              />
-                              <div className="flex items-center gap-1">
-                                <input
-                                  type="number"
-                                  value={forn.senhasAtrasadas}
-                                  onChange={(e) =>
-                                    updateCd(editorTab, (cd) => {
-                                      const list = [...(cd.backlogRecebimento.topFornecedores || [])];
-                                      if (list[fi]) list[fi] = { ...list[fi], senhasAtrasadas: parseInt(e.target.value) || 0 };
-                                      cd.backlogRecebimento.topFornecedores = list;
-                                      return cd;
-                                    })
-                                  }
-                                  placeholder="Senhas"
-                                  className={`w-24 px-2 py-1 text-xs font-mono border rounded ${
-                                    isDark
-                                      ? "bg-slate-800 border-slate-700 text-white"
-                                      : "bg-white border-slate-300 text-slate-900"
-                                  }`}
-                                />
-                                <span className={`text-[10px] font-bold ${isDark ? "text-slate-400" : "text-slate-500"}`}>senhas</span>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  updateCd(editorTab, (cd) => {
-                                    const list = [...(cd.backlogRecebimento.topFornecedores || [])];
-                                    list.splice(fi, 1);
-                                    cd.backlogRecebimento.topFornecedores = list;
-                                    return cd;
-                                  })
-                                }
-                                className="p-1 text-rose-500 hover:bg-rose-500/10 rounded cursor-pointer"
-                                title="Remover fornecedor"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          ))}
-                          {(!data.cds[editorTab].backlogRecebimento.topFornecedores || data.cds[editorTab].backlogRecebimento.topFornecedores.length === 0) && (
-                            <p className="text-[11px] text-slate-400 italic">Nenhum fornecedor adicionado ao backlog deste CD.</p>
-                          )}
+                        <div>
+                          <span className={`block text-[10px] font-bold uppercase tracking-wide mb-1 ${isDark ? "text-slate-400" : "text-slate-500"}`}>
+                            Top 3 fornecedores
+                          </span>
+                          <div
+                            className={`px-2 py-1 text-xs border rounded ${
+                              isDark ? "bg-slate-900/60 border-slate-700 text-slate-300" : "bg-slate-100 border-slate-200 text-slate-600"
+                            }`}
+                          >
+                            {data.cds[editorTab].backlogRecebimento.topFornecedores.length
+                              ? data.cds[editorTab].backlogRecebimento.topFornecedores
+                                  .slice(0, 3)
+                                  .map((f) => `${f.nome} (${f.senhasAtrasadas})`)
+                                  .join(" · ")
+                              : "Sem backlog"}
+                          </div>
                         </div>
                       </div>
                     </section>
