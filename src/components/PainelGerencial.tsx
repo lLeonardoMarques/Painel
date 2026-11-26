@@ -2690,7 +2690,7 @@ ${cdLines}
                       Inserir Informações — {isRegionais ? "CDs Regionais (Fora de SP)" : "CDs Matriz (São Paulo)"}
                     </h3>
                     <p className="text-[11px] text-blue-100">
-                      Insira fornecedores de backlog, categorias de agendas/ocupação e altere indicadores com casas decimais (ex: 80,55%)
+                      Agendas e backlog de recebimento vêm dos arquivos diários (somente leitura). Altere os demais indicadores com casas decimais (ex: 80,55%)
                     </p>
                   </div>
                 </div>
