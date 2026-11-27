@@ -7,6 +7,10 @@ export interface Capacidade {
   capacidadeOutboundFracionado: number | null;
   capacidadeOutboundFechado: number | null;
   recebimentoRemunerado?: number | null;
+  /** realizado do dia (vindo do banco bases; só dias passados) */
+  realizadoInbound?: number | null;
+  realizadoFracionado?: number | null;
+  realizadoFechada?: number | null;
 }
 
 /** admin = ADM (vê e edita); os demais só visualizam (e fazem a sua etapa no recebimento remunerado). */
