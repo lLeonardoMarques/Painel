@@ -1,70 +1,22 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Maximize2, Minimize2, RefreshCw, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Maximize2, Minimize2, Presentation, RefreshCw, X } from "lucide-react";
 import { apiFetch } from "../services/api";
+import Apresentacao from "./reuniao/Apresentacao";
+import {
+  CATEGORIAS_OCUPACAO, DIAS, NOME_PAUTA, TIPOS, cdsDaPauta, corPct, ddmm, fmt, fmtP, isoLocal, montarAgenda, montarBacklog,
+  montarOcupacao, somaDias, titulo,
+  type ItensResposta, type LinhaBacklog, type OcupacaoLinha, type Pauta, type ValorAgenda,
+} from "./reuniao/dados";
 
 // ---------------------------------------------------------------------------
 // Reunião S&OE (alinhamento diário): substitui os slides "Alinhamento Diario" (PGC e Perecíveis). Por CD:
 //   Inbound: senhas em backlog (categoria → fornecedor) e agendas previstas dos próximos dias (total e por departamento);
 //   Visão geral: ocupação do CD (totais e subcategorias).
 // Fontes: /api/backlog-recebimento/detalhe, /api/agendas/periodo, /api/ocupacao/historico e /api/ocupacao/itens (PLUs).
-// Pauta: departamento → PGC (NAL, OUTROS, PGC, N/A) ou Perecíveis (PERECIVEIS), pela tabela categoria × departamento.
+// Regras de pauta e montagem dos dados: reuniao/dados.ts. Modo apresentação (slides): reuniao/Apresentacao.tsx.
 // ---------------------------------------------------------------------------
 
-type Pauta = "PGC" | "PER";
-
-const norm = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").replace(/\s+/g, " ").trim().toUpperCase();
-
-/** Categoria (NOM_CATEG) → departamento (NOM_DEPTO), a tabela usada na reunião. */
-const DEPTO_DA_CATEGORIA: Record<string, string> = {
-  BAZAR: "NAL", CARNES: "PERECIVEIS", DROGARIAS: "OUTROS", "ELETRO-ELETRONICOS": "NAL", FLV: "PERECIVEIS",
-  LIMPEZA: "PGC", LIQUIDA: "PGC", "MERC COMPLEMENTAR": "PGC", "MERCEARIA COMPLEMENTAR": "PGC", "MERCEARIA BASICA": "PGC",
-  OUTROS: "OUTROS", "PADARIA PROPRIA": "PERECIVEIS", PAS: "PGC", PEIXARIA: "PERECIVEIS", "PERFUMARIA/DESCARTAVEIS": "PGC",
-  POSTOS: "POSTOS", "PROJETOS ESPECIAIS": "OUTROS", SALSICHARIA: "PERECIVEIS", TEXTIL: "NAL",
-  // nas agendas alguns CDs já vêm pelo departamento
-  NAL: "NAL", PERECIVEIS: "PERECIVEIS",
-};
-/** Departamento da agenda → pauta. Sem a categoria na tabela (ex.: IMPORTADOS), fica na pauta PGC. */
-const pautaDoDepartamento = (dep: string): Pauta => (DEPTO_DA_CATEGORIA[norm(dep)] === "PERECIVEIS" ? "PER" : "PGC");
-/** Categoria do backlog (categoria final do arquivo) → pauta. */
-const PERECIVEL_BACKLOG = /CARNE|AVES|FRIOS|LATICIN|PRATOS PRONTOS|PADARIA|PEIXARIA|F\.?\s?L\.?\s?V|SALSICHARIA|PERECIV|CONGELAD|RESFRIAD|HORTIFRUTI/;
-const pautaDoBacklog = (cat: string): Pauta => (PERECIVEL_BACKLOG.test(norm(cat)) ? "PER" : "PGC");
-/** Categoria da ocupação → pauta. */
-const pautaDaOcupacao = (cat: string): Pauta => (/PERECIV|FLV/.test(norm(cat)) ? "PER" : "PGC");
-/** Área externa (ex.: "Liquida 7801" no 1965): fica fora da visão geral, como no filtro "Externa = Não" do painel. */
-const areaExterna = (cd: number, sub: string) => cd !== 7801 && /7801/.test(sub);
-
-/** Ordem dos CDs na reunião (a dos slides); os demais com dados da pauta vêm depois. */
-const ORDEM: Record<Pauta, number[]> = { PGC: [409, 1979, 1974, 1953, 1965], PER: [1942] };
-const NOME_PAUTA: Record<Pauta, string> = { PGC: "PGC (Mercearia)", PER: "Perecíveis" };
-const DIAS = 5;
-const TIPOS = [
-  { v: "CAPACIDADE", t: "1-Capacidade" },
-  { v: "REALIZADO", t: "2-Realizado" },
-  { v: "DISPONIVEL", t: "3-Disponível" },
-  { v: "ADICIONAL", t: "4-Adicional" },
-];
-
-interface ValorAgenda { cd: number; departamento: string; tipo: string; data: string; valor: number }
-interface LinhaBacklog { cd: number; categoria: string; fornecedor: string; nome: string; qtd: number }
-interface ItemOcupacao { plu: string; descricao: string | null; categoria: string; subCategoria: string; qtdPallet: number; qtdCaixa: number | null; coberturaDias: number | null; coberturaInfinita: boolean }
-interface ItensResposta { data: string | null; totalItens: number; totalPallets: number; totalCaixas: number; subCategorias: string[]; itens: ItemOcupacao[] }
-/** Categorias da ocupação de cada pauta (o "Categoria Master" do arquivo de itens). */
-const CATEGORIAS_OCUPACAO: Record<Pauta, string[]> = { PGC: ["Mercearia", "Bazar", "Insumos"], PER: ["Perecivel", "Flv"] };
 const LIMITE_ITENS = 300;
-
-interface OcupacaoLinha { dataOcupacao: string; categoria: string; subCategoria: string; qtdCapacidade: number; qtdOcupada: number; qtdLivre: number; qtdBloqueada: number | null }
-
-const isoLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-const somaDias = (iso: string, n: number) => {
-  const d = new Date(`${iso}T12:00:00`);
-  d.setDate(d.getDate() + n);
-  return isoLocal(d);
-};
-const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
-const fmt = (v: number | null | undefined) => (v == null || !Number.isFinite(v) ? "—" : Math.round(v).toLocaleString("pt-BR"));
-const fmtP = (v: number | null) => (v == null ? "—" : `${v.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`);
-const titulo = (s: string) => (s.length <= 3 ? s : s.toLowerCase().replace(/(^|[\s/(-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase()));
-const corPct = (p: number | null) => (p == null ? "" : p >= 90 ? "text-rose-600 dark:text-rose-400" : p > 70 ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400");
 
 interface Props {
   theme?: "light" | "dark";
@@ -89,6 +41,7 @@ export default function ReuniaoSoe({ theme = "dark" }: Props) {
   const [erro, setErro] = useState<string | null>(null);
   const [atualizado, setAtualizado] = useState<Date | null>(null);
   const [telaCheia, setTelaCheia] = useState(false);
+  const [apresentando, setApresentando] = useState(false);
   // itens (PLU) da ocupação: subcategoria escolhida na tabela e busca
   const [sub, setSub] = useState<string | null>(null);
   const [busca, setBusca] = useState("");
@@ -131,13 +84,7 @@ export default function ReuniaoSoe({ theme = "dark" }: Props) {
   }, [pauta]);
 
   // CDs da pauta: a ordem dos slides e depois quem tem agenda ou backlog da pauta
-  const cds = useMemo(() => {
-    const com = new Set<number>();
-    agendas.forEach((v) => norm(v.departamento) !== "TOTAL GERAL" && pautaDoDepartamento(v.departamento) === pauta && com.add(v.cd));
-    backlog.forEach((l) => pautaDoBacklog(l.categoria) === pauta && com.add(l.cd));
-    const fixos = ORDEM[pauta];
-    return [...fixos, ...[...com].filter((c) => !fixos.includes(c)).sort((a, b) => a - b)];
-  }, [agendas, backlog, pauta]);
+  const cds = useMemo(() => cdsDaPauta(agendas, backlog, pauta), [agendas, backlog, pauta]);
 
   useEffect(() => {
     if (cds.length && (cd == null || !cds.includes(cd))) setCd(cds[0]);
@@ -201,6 +148,7 @@ export default function ReuniaoSoe({ theme = "dark" }: Props) {
 
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => {
+      if (apresentando) return;
       const alvo = e.target as HTMLElement;
       if (alvo && /INPUT|SELECT|TEXTAREA/.test(alvo.tagName)) return;
       if (e.key === "ArrowRight" || e.key === "PageDown") ir(1);
@@ -208,7 +156,7 @@ export default function ReuniaoSoe({ theme = "dark" }: Props) {
     };
     window.addEventListener("keydown", tecla);
     return () => window.removeEventListener("keydown", tecla);
-  }, [ir]);
+  }, [ir, apresentando]);
 
   useEffect(() => {
     const muda = () => setTelaCheia(document.fullscreenElement === raiz.current);
@@ -221,56 +169,12 @@ export default function ReuniaoSoe({ theme = "dark" }: Props) {
   };
 
   // -------------------------------------------------------------- dados do CD na pauta
-  const agendaCd = useMemo(() => {
-    if (cd == null) return { deptos: [] as { nome: string; v: Record<string, Record<string, number>> }[], total: {} as Record<string, Record<string, number>> };
-    const porDepto = new Map<string, Record<string, Record<string, number>>>();
-    agendas
-      .filter((v) => v.cd === cd && norm(v.departamento) !== "TOTAL GERAL" && pautaDoDepartamento(v.departamento) === pauta)
-      .forEach((v) => {
-        const d = porDepto.get(v.departamento) || {};
-        (d[v.tipo] ||= {})[v.data] = (d[v.tipo]?.[v.data] || 0) + v.valor;
-        porDepto.set(v.departamento, d);
-      });
-    // disponível que não veio no arquivo = capacidade − realizado
-    porDepto.forEach((d) => {
-      dias.forEach((dia) => {
-        if (d.DISPONIVEL?.[dia] == null && (d.CAPACIDADE?.[dia] != null || d.REALIZADO?.[dia] != null)) {
-          (d.DISPONIVEL ||= {})[dia] = (d.CAPACIDADE?.[dia] || 0) - (d.REALIZADO?.[dia] || 0);
-        }
-      });
-    });
-    const total: Record<string, Record<string, number>> = {};
-    porDepto.forEach((d) => TIPOS.forEach(({ v }) => dias.forEach((dia) => {
-      if (d[v]?.[dia] != null) (total[v] ||= {})[dia] = (total[v]?.[dia] || 0) + d[v][dia];
-    })));
-    const deptos = [...porDepto.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([nome, v]) => ({ nome, v }));
-    return { deptos, total };
-  }, [agendas, cd, pauta, dias.join()]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const backlogCd = useMemo(() => {
-    const linhas = backlog.filter((l) => l.cd === cd && pautaDoBacklog(l.categoria) === pauta);
-    const porCat = new Map<string, LinhaBacklog[]>();
-    linhas.forEach((l) => porCat.set(l.categoria, [...(porCat.get(l.categoria) || []), l]));
-    const cats = [...porCat.entries()]
-      .map(([cat, ls]) => ({ cat, total: ls.reduce((s, l) => s + l.qtd, 0), ls: ls.sort((a, b) => b.qtd - a.qtd) }))
-      .sort((a, b) => b.total - a.total);
-    return { cats, total: cats.reduce((s, c) => s + c.total, 0) };
-  }, [backlog, cd, pauta]);
-
-  const ocupCd = useMemo(() => {
-    const todas = cd != null ? ocupacao[cd] : undefined;
-    if (!todas) return null;
-    const ultima = todas.reduce((m, o) => (o.dataOcupacao > m ? o.dataOcupacao : m), "");
-    const ls = todas.filter((o) => o.dataOcupacao === ultima && pautaDaOcupacao(o.categoria) === pauta && !areaExterna(cd!, o.subCategoria));
-    const subs = [...new Set(ls.map((o) => o.subCategoria))].map((s) => {
-      const x = ls.filter((o) => o.subCategoria === s);
-      const cap = x.reduce((a, o) => a + (o.qtdCapacidade || 0), 0), oc = x.reduce((a, o) => a + (o.qtdOcupada || 0), 0);
-      const lv = x.reduce((a, o) => a + (o.qtdLivre || 0), 0), bq = x.reduce((a, o) => a + (o.qtdBloqueada || 0), 0);
-      return { n: s, cap, oc, lv, bq, pct: cap - bq > 0 ? (oc / (cap - bq)) * 100 : null };
-    }).sort((a, b) => (b.pct ?? 0) - (a.pct ?? 0));
-    const t = subs.reduce((a, s) => ({ cap: a.cap + s.cap, oc: a.oc + s.oc, lv: a.lv + s.lv, bq: a.bq + s.bq }), { cap: 0, oc: 0, lv: 0, bq: 0 });
-    return { data: ultima, subs, t, pct: t.cap - t.bq > 0 ? (t.oc / (t.cap - t.bq)) * 100 : null };
-  }, [ocupacao, cd, pauta]);
+  const agendaCd = useMemo(
+    () => (cd == null ? { deptos: [], total: {} } : montarAgenda(agendas, cd, pauta, dias)),
+    [agendas, cd, pauta, dias.join()] // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const backlogCd = useMemo(() => (cd == null ? { cats: [], total: 0 } : montarBacklog(backlog, cd, pauta)), [backlog, cd, pauta]);
+  const ocupCd = useMemo(() => (cd == null ? null : montarOcupacao(ocupacao[cd], cd, pauta)), [ocupacao, cd, pauta]);
 
   // -------------------------------------------------------------- estilos
   const painel = "rounded-2xl bg-white/70 dark:bg-slate-900/60 p-4 sm:p-5 shadow-xs backdrop-blur-md";
@@ -304,9 +208,19 @@ export default function ReuniaoSoe({ theme = "dark" }: Props) {
               <RefreshCw className={`h-3.5 w-3.5 ${carregando ? "animate-spin" : ""}`} />
               {atualizado ? atualizado.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "Atualizar"}
             </button>
-            <button type="button" className={btn} onClick={alternarTelaCheia} title="Apresentar em tela cheia (setas ← → trocam o CD)">
+            <button type="button" className={btn} onClick={alternarTelaCheia} title="Esta página em tela cheia (setas ← → trocam o CD)">
               {telaCheia ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-              {telaCheia ? "Sair" : "Apresentar"}
+              {telaCheia ? "Sair" : "Tela cheia"}
+            </button>
+            <button type="button" disabled={carregando || !cds.length}
+              onClick={() => {
+                // tela cheia precisa ser pedida no próprio clique
+                void document.documentElement.requestFullscreen?.().catch(() => {});
+                setApresentando(true);
+              }}
+              title="Modo apresentação: por CD, backlog → agendas previstas → ocupação, com os pontos de atenção em destaque"
+              className="inline-flex h-9 items-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 px-3.5 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer transition-colors">
+              <Presentation className="h-3.5 w-3.5" /> Apresentar
             </button>
           </div>
         </header>
@@ -540,6 +454,10 @@ export default function ReuniaoSoe({ theme = "dark" }: Props) {
           salsicharia vão para Perecíveis. Ocupação: Perecível e FLV em Perecíveis; o resto em PGC; área externa (Liquida 7801) fora.
         </p>
       </div>
+      {apresentando && (
+        <Apresentacao pauta={pauta} hoje={hoje} dias={dias} agendas={agendas} backlog={backlog} cds={cds}
+          cdInicial={cd} onClose={() => setApresentando(false)} />
+      )}
     </div>
   );
 }
