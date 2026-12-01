@@ -36,6 +36,7 @@ import {
   Tags,
   SlidersVertical,
   Scale,
+  Presentation,
   PlusCircle,
   ListChecks,
 } from "lucide-react";
@@ -75,6 +76,7 @@ const MAIN_NAV: NavItem[] = [
 
 const ANALYTICS_NAV: NavItem[] = [
   { id: "painel-gerencial", label: "Painel Gerencial", icon: LayoutDashboard, hint: "Visão executiva" },
+  { id: "reuniao-soe", label: "Reunião S&OE", icon: Presentation, hint: "Alinhamento diário · PGC e Perecíveis" },
   { id: "projecao-cd", label: "Projeção de Ocupação", icon: CalendarRange, hint: "S&OP · CD 1965" },
   { id: "alerta-categorias", label: "Alertas de Categorias", icon: AlertTriangle, hint: "Ruas x categorias" },
 ];
@@ -128,7 +130,7 @@ const ADMIN_NAV: NavItem[] = [
   { id: "parametros", label: "Parâmetros", icon: SlidersHorizontal, hint: "Parâmetros S&OP" },
 ];
 
-const ANALYTICS_PAGES = new Set(["painel-gerencial", "painel-regionais", "projecao-cd", "alerta-categorias"]);
+const ANALYTICS_PAGES = new Set(["painel-gerencial", "painel-regionais", "reuniao-soe", "projecao-cd", "alerta-categorias"]);
 const FULL_BLEED_PAGES = new Set(["painel-gerencial", "painel-regionais"]);
 
 // v3: o menu passa a abrir recolhido por padrão (a preferência de cada pessoa continua sendo lembrada)

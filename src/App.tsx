@@ -20,6 +20,7 @@ const RecebimentoRemunerado = lazy(() => import("./components/RecebimentoRemuner
 const QuadroPessoal = lazy(() => import("./components/headcount/QuadroPessoal"));
 const ClassificacaoQuadro = lazy(() => import("./components/headcount/ClassificacaoQuadro"));
 const PremissasHC = lazy(() => import("./components/headcount/PremissasHC"));
+const ReuniaoSoe = lazy(() => import("./components/ReuniaoSoe"));
 const DimensionamentoHC = lazy(() => import("./components/headcount/DimensionamentoHC"));
 
 function CarregandoTela() {
@@ -465,6 +466,8 @@ export default function App() {
             onLogout={handleLogout}
           />
         )}
+
+        {currentPage === "reuniao-soe" && <ReuniaoSoe theme={theme} />}
 
         {currentPage === "painel-regionais" && (
           <PainelRegionais 
