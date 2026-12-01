@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
-  AlertTriangle, Boxes, CalendarClock, CheckCircle2, ChevronLeft, ChevronRight, Maximize2, Minimize2, PackageX, X,
+  AlertTriangle, Boxes, CalendarClock, CheckCircle2, ChevronLeft, ChevronRight, Maximize2, Minimize2, PackageX, RefreshCw,
 } from "lucide-react";
 import { apiFetch } from "../../services/api";
 import {
@@ -11,7 +11,7 @@ import {
 } from "./dados";
 
 // ---------------------------------------------------------------------------
-// Modo apresentação da Reunião S&OE: capa com os pontos de atenção do dia e, por CD, três slides na ordem da reunião:
+// Reunião S&OE em modo apresentação (é a página): capa com os pontos de atenção do dia e, por CD, três slides na ordem:
 // 1) backlog, 2) agendas previstas, 3) ocupação. Cada slide abre com a leitura do dado (o "porquê olhar"), destaca o
 // que está fora do normal e, opcionalmente, pula o que não tem ponto a discutir. Mesmos números da página (dados.ts).
 // ---------------------------------------------------------------------------
@@ -66,18 +66,24 @@ function pontos(cd: number, b: BacklogCd, la: LeituraAgenda, o: OcupacaoCd | nul
 
 interface Props {
   pauta: Pauta;
+  onPauta: (p: Pauta) => void;
   hoje: string;
   dias: string[];
   agendas: ValorAgenda[];
   backlog: LinhaBacklog[];
   cds: number[];
-  cdInicial: number | null;
-  onClose: () => void;
+  carregando: boolean;
+  erro: string | null;
+  atualizadoEm: Date | null;
+  onAtualizar: () => void;
 }
 
-export default function Apresentacao({ pauta, hoje, dias, agendas, backlog, cds, cdInicial, onClose }: Props) {
+export default function Apresentacao({ pauta, onPauta, hoje, dias, agendas, backlog, cds, carregando, erro, atualizadoEm, onAtualizar }: Props) {
+  const raiz = useRef<HTMLDivElement>(null);
   const [ocupacao, setOcupacao] = useState<Record<number, OcupacaoLinha[]>>({});
-  const [itens, setItens] = useState<Record<number, ItensResposta | null>>({});
+  // itens por "cd|subcategoria" (null = carregando) e a subcategoria escolhida em cada CD
+  const [itens, setItens] = useState<Record<string, ItensResposta | null>>({});
+  const [subEscolhida, setSubEscolhida] = useState<Record<number, string>>({});
   const [pular, setPular] = useState(() => {
     try {
       return localStorage.getItem("reuniao_soe_pular") !== "0";
@@ -115,23 +121,30 @@ export default function Apresentacao({ pauta, hoje, dias, agendas, backlog, cds,
     return m;
   }, [cds, agendas, backlog, pauta, dias, ocupacao]);
 
-  // itens com mais pallets da subcategoria mais ocupada de cada CD
+  const pedidos = useRef(new Set<string>());
+  const carregarItens = useCallback(async (cd: number, sub: string) => {
+    const chave = `${cd}|${sub}`;
+    if (pedidos.current.has(chave)) return;
+    pedidos.current.add(chave);
+    setItens((x) => ({ ...x, [chave]: null }));
+    try {
+      const q = new URLSearchParams({ cd: String(cd), subCategoria: sub, limite: "10" });
+      CATEGORIAS_OCUPACAO[pauta].forEach((c) => q.append("categoria", c));
+      const r = await apiFetch(`/api/ocupacao/itens?${q}`);
+      const j: ItensResposta | null = r.ok ? await r.json() : null;
+      setItens((x) => ({ ...x, [chave]: j }));
+    } catch {
+      setItens((x) => ({ ...x, [chave]: { data: null, totalItens: 0, totalPallets: 0, totalCaixas: 0, subCategorias: [], itens: [] } }));
+    }
+  }, [pauta]);
+
+  // já deixa carregados os itens da subcategoria mais ocupada de cada CD
   useEffect(() => {
-    cds.forEach(async (cd) => {
+    cds.forEach((cd) => {
       const sub = porCd[cd]?.o?.subs[0]?.n;
-      if (!sub || itens[cd] !== undefined) return;
-      setItens((x) => ({ ...x, [cd]: null }));
-      try {
-        const q = new URLSearchParams({ cd: String(cd), subCategoria: sub, limite: "8" });
-        CATEGORIAS_OCUPACAO[pauta].forEach((c) => q.append("categoria", c));
-        const r = await apiFetch(`/api/ocupacao/itens?${q}`);
-        const j: ItensResposta | null = r.ok ? await r.json() : null;
-        setItens((x) => ({ ...x, [cd]: j }));
-      } catch {
-        /* sem itens */
-      }
+      if (sub) void carregarItens(cd, sub);
     });
-  }, [cds, porCd, pauta]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cds, porCd, carregarItens]);
 
   const slides: Slide[] = useMemo(() => {
     const lista: Slide[] = [{ chave: "capa" }];
@@ -149,14 +162,6 @@ export default function Apresentacao({ pauta, hoje, dias, agendas, backlog, cds,
     return lista;
   }, [cds, porCd, pular]);
 
-  // começa no CD que estava aberto na página (ou na capa)
-  useEffect(() => {
-    if (cdInicial != null && cdInicial !== cds[0]) {
-      const s = slides.find((x) => x.cd === cdInicial);
-      if (s) setAtual(s.chave);
-    }
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
   const idx = Math.max(0, slides.findIndex((s) => s.chave === atual));
   const slide = slides[idx];
   const ir = useCallback((alvo: number) => {
@@ -165,32 +170,31 @@ export default function Apresentacao({ pauta, hoje, dias, agendas, backlog, cds,
     setAtual(slides[i].chave);
   }, [slides, idx]);
 
-  const fechar = useCallback(() => {
-    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
-    onClose();
-  }, [onClose]);
   const alternarTelaCheia = () => {
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
-    else void document.documentElement.requestFullscreen?.().catch(() => {});
+    else void raiz.current?.requestFullscreen?.().catch(() => {});
   };
   useEffect(() => {
-    const muda = () => setTelaCheia(!!document.fullscreenElement);
+    const muda = () => setTelaCheia(document.fullscreenElement === raiz.current);
     document.addEventListener("fullscreenchange", muda);
     return () => document.removeEventListener("fullscreenchange", muda);
   }, []);
 
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => {
+      const alvo = e.target as HTMLElement | null;
+      if (alvo && /INPUT|SELECT|TEXTAREA/.test(alvo.tagName)) return;
+      // espaço/Enter num botão focado já clicam nele
+      if (alvo?.tagName === "BUTTON" && (e.key === " " || e.key === "Enter")) return;
       if (["ArrowRight", "PageDown", " ", "Enter"].includes(e.key)) { e.preventDefault(); ir(idx + 1); }
-      else if (["ArrowLeft", "PageUp", "Backspace"].includes(e.key)) { e.preventDefault(); ir(idx - 1); }
+      else if (["ArrowLeft", "PageUp"].includes(e.key)) { e.preventDefault(); ir(idx - 1); }
       else if (e.key === "Home") ir(0);
       else if (e.key === "End") ir(slides.length - 1);
-      else if (e.key === "Escape" && !document.fullscreenElement) fechar();
       else if (e.key.toLowerCase() === "f") alternarTelaCheia();
     };
     window.addEventListener("keydown", tecla);
     return () => window.removeEventListener("keydown", tecla);
-  }, [ir, idx, slides.length, fechar]);
+  }, [ir, idx, slides.length]);
 
   useEffect(() => {
     try {
@@ -204,7 +208,7 @@ export default function Apresentacao({ pauta, hoje, dias, agendas, backlog, cds,
   const d = slide?.cd != null ? porCd[slide.cd] : null;
 
   return (
-    <div className="fixed inset-0 z-[70] flex flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100" role="dialog" aria-modal="true" aria-label="Apresentação da Reunião S&OE">
+    <div ref={raiz} className="flex min-h-0 w-full flex-1 flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100" aria-label="Reunião S&OE">
       {/* barra superior */}
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-slate-500/10 bg-white/80 px-4 py-2.5 backdrop-blur dark:bg-slate-900/80 sm:px-6">
         <div className="min-w-0">
@@ -226,7 +230,20 @@ export default function Apresentacao({ pauta, hoje, dias, agendas, backlog, cds,
             })}
           </div>
         )}
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-lg bg-slate-500/10 p-0.5" role="tablist" aria-label="Pauta">
+            {(["PGC", "PER"] as Pauta[]).map((p) => (
+              <button key={p} type="button" role="tab" aria-selected={pauta === p} onClick={() => onPauta(p)}
+                className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${pauta === p ? "bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white" : "text-slate-500 hover:text-slate-900 dark:hover:text-slate-200"}`}>
+                {NOME_PAUTA[p]}
+              </button>
+            ))}
+          </div>
+          <button type="button" onClick={onAtualizar} disabled={carregando} title="Recarregar agendas, backlog e ocupação"
+            className="flex h-9 items-center gap-1.5 rounded-lg bg-slate-500/10 px-2.5 text-xs font-semibold hover:bg-slate-500/20 disabled:opacity-50 cursor-pointer">
+            <RefreshCw className={`h-4 w-4 ${carregando ? "animate-spin" : ""}`} />
+            <span className="hidden md:inline">{atualizadoEm ? atualizadoEm.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "Atualizar"}</span>
+          </button>
           <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300" title="Não mostra o slide sem nada a discutir (sem backlog, sem agenda)">
             <input type="checkbox" checked={pular} onChange={(e) => setPular(e.target.checked)} className="h-4 w-4 accent-blue-600" />
             Pular o que está ok
@@ -234,14 +251,13 @@ export default function Apresentacao({ pauta, hoje, dias, agendas, backlog, cds,
           <button type="button" onClick={alternarTelaCheia} title="Tela cheia (F)" className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-500/10 hover:bg-slate-500/20 cursor-pointer">
             {telaCheia ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
           </button>
-          <button type="button" onClick={fechar} title="Fechar (Esc)" aria-label="Fechar apresentação" className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-500/10 hover:bg-slate-500/20 cursor-pointer">
-            <X className="h-4 w-4" />
-          </button>
         </div>
       </header>
 
+      {erro && <div className="bg-rose-500/10 px-6 py-2 text-sm text-rose-700 dark:text-rose-300">{erro}</div>}
       {/* slide */}
       <main className="relative flex-1 overflow-y-auto overflow-x-hidden">
+        {carregando && !cds.length && <p className="px-8 py-10 text-slate-500">Carregando agendas e backlog…</p>}
         <AnimatePresence mode="wait" custom={direcao}>
           <motion.div key={slide?.chave}
             initial={{ opacity: 0, x: 24 * direcao }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -24 * direcao }}
@@ -255,7 +271,17 @@ export default function Apresentacao({ pauta, hoje, dias, agendas, backlog, cds,
             )}
             {d && slide?.etapa === "backlog" && <SlideBacklog cd={slide.cd!} b={d.b} />}
             {d && slide?.etapa === "agenda" && <SlideAgenda cd={slide.cd!} a={d.a} la={d.la} dias={dias} />}
-            {d && slide?.etapa === "ocup" && <SlideOcupacao cd={slide.cd!} o={d.o} itens={itens[slide.cd!]} />}
+            {d && slide?.etapa === "ocup" && (() => {
+              const cd = slide.cd!;
+              const sub = subEscolhida[cd] ?? d.o?.subs[0]?.n ?? null;
+              return (
+                <SlideOcupacao cd={cd} o={d.o} sub={sub} itens={sub ? itens[`${cd}|${sub}`] : undefined}
+                  onSub={(s) => {
+                    setSubEscolhida((x) => ({ ...x, [cd]: s }));
+                    void carregarItens(cd, s);
+                  }} />
+              );
+            })()}
           </motion.div>
         </AnimatePresence>
       </main>
@@ -484,7 +510,7 @@ function SlideAgenda({ cd, a, la, dias }: { cd: number; a: AgendaCd; la: Leitura
             <table className="w-full min-w-[560px] border-separate border-spacing-1 text-sm tabular-nums">
               <thead>
                 <tr className="text-xs uppercase tracking-wide text-slate-500">
-                  <th className="px-2 py-1 text-left font-semibold">Departamento · disponível por dia</th>
+                  <th className="px-2 py-1 text-left font-semibold">Departamento · disponível (agendado / capacidade)</th>
                   {dias.map((dia) => <th key={dia} className="px-2 py-1 text-center font-semibold">{ddmm(dia)}</th>)}
                 </tr>
               </thead>
@@ -497,8 +523,12 @@ function SlideAgenda({ cd, a, la, dias }: { cd: number; a: AgendaCd; la: Leitura
                       return (
                         <td key={dia} title={`Capacidade ${fmt(cap)} · realizado ${fmt(real)}`}
                           className={`rounded-lg px-2 py-1.5 text-center font-mono font-semibold ${cel(disp, cap)}`}>
-                          {disp == null ? "—" : fmt(disp)}
-                          {cap != null && <span className="block text-[10px] font-normal opacity-75">{fmt(real)}/{fmt(cap)}</span>}
+                          <span className="block text-base leading-tight">{disp == null ? "—" : fmt(disp)}</span>
+                          {(cap != null || real != null) && (
+                            <span className="mt-0.5 block text-[11px] font-medium leading-tight opacity-90">
+                              agd {fmt(real)} · cap {fmt(cap)}
+                            </span>
+                          )}
                         </td>
                       );
                     })}
@@ -506,7 +536,7 @@ function SlideAgenda({ cd, a, la, dias }: { cd: number; a: AgendaCd; la: Leitura
                 ))}
               </tbody>
             </table>
-            <p className="mt-2 text-xs text-slate-500">Vermelho: agendado acima da capacidade · amarelo: sobra até 10% da capacidade · embaixo: realizado/capacidade.</p>
+            <p className="mt-2 text-xs text-slate-500">Número grande: disponível (capacidade − agendado). Embaixo: agd = agendado (realizado da agenda), cap = capacidade. Vermelho: agendado acima da capacidade · amarelo: sobra até 10% da capacidade.</p>
           </Cartao>
         </div>
       )}
@@ -516,7 +546,9 @@ function SlideAgenda({ cd, a, la, dias }: { cd: number; a: AgendaCd; la: Leitura
 
 // ------------------------------------------------------------------ 3) ocupação
 
-function SlideOcupacao({ cd, o, itens }: { cd: number; o: OcupacaoCd | null; itens: ItensResposta | null | undefined }) {
+function SlideOcupacao({ cd, o, sub, itens, onSub }: {
+  cd: number; o: OcupacaoCd | null; sub: string | null; itens: ItensResposta | null | undefined; onSub: (s: string) => void;
+}) {
   if (!o) return <><Titulo etapa="ocup" cd={cd} frase="Carregando a ocupação…" /></>;
   const criticas = o.subs.filter((s) => (s.pct ?? 0) >= LIMITE_CRITICO);
   const topo = o.subs[0];
@@ -538,10 +570,11 @@ function SlideOcupacao({ cd, o, itens }: { cd: number; o: OcupacaoCd | null; ite
           </div>
           <div className="grid gap-5 xl:grid-cols-2">
             <Cartao>
-              <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Subcategorias (da mais ocupada)</p>
-              <div className="space-y-2.5">
+              <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Subcategorias (da mais ocupada) · clique para ver os itens</p>
+              <div className="space-y-1">
                 {o.subs.map((s) => (
-                  <div key={s.n} className="grid grid-cols-[minmax(0,9rem)_1fr_auto] items-center gap-3">
+                  <button key={s.n} type="button" onClick={() => onSub(s.n)} aria-pressed={sub === s.n}
+                    className={`grid w-full grid-cols-[minmax(0,9rem)_1fr_auto] items-center gap-3 rounded-lg px-2 py-1 text-left transition-colors cursor-pointer ${sub === s.n ? "bg-blue-500/10 ring-1 ring-blue-500/40" : "hover:bg-slate-500/10"}`}>
                     <span className="truncate text-sm font-medium" title={s.n}>{titulo(s.n)}</span>
                     <div className="relative h-3 overflow-hidden rounded-full bg-slate-500/15">
                       <div className="h-full rounded-full" style={{ width: `${Math.min(100, s.pct ?? 0)}%`, background: corOcup(s.pct) }} />
@@ -551,14 +584,14 @@ function SlideOcupacao({ cd, o, itens }: { cd: number; o: OcupacaoCd | null; ite
                     <span className="w-24 text-right font-mono text-sm font-semibold" style={{ color: corOcup(s.pct) }}>
                       {fmtP(s.pct)} <span className="block text-[10px] font-normal text-slate-500">{fmt(s.lv)} livres</span>
                     </span>
-                  </div>
+                  </button>
                 ))}
               </div>
               <p className="mt-3 text-xs text-slate-500">Marcas: {LIMITE_ATENCAO}% atenção · {LIMITE_CRITICO}% crítico.</p>
             </Cartao>
             <Cartao>
               <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Itens com mais pallets em {topo ? titulo(topo.n) : "—"}
+                Itens com mais pallets em {sub ? titulo(sub) : "—"}
               </p>
               {itens === undefined || itens === null ? (
                 <p className="text-sm text-slate-500">{itens === null ? "Carregando itens…" : "Sem arquivo de itens."}</p>
@@ -576,7 +609,7 @@ function SlideOcupacao({ cd, o, itens }: { cd: number; o: OcupacaoCd | null; ite
                   </thead>
                   <tbody>
                     {itens.itens.map((it) => {
-                      const parado = it.coberturaInfinita || (it.coberturaDias ?? 0) > COBERTURA_ALTA;
+                      const parado = !it.coberturaInfinita && (it.coberturaDias ?? 0) > COBERTURA_ALTA;
                       return (
                         <tr key={it.plu} className="border-t border-slate-500/10">
                           <td className="py-1.5 pr-2"><span className="font-mono text-xs text-slate-500">{it.plu}</span> {it.descricao}</td>
@@ -584,7 +617,7 @@ function SlideOcupacao({ cd, o, itens }: { cd: number; o: OcupacaoCd | null; ite
                           <td className="py-1.5 text-right font-mono">{fmt(it.qtdCaixa)}</td>
                           <td className="py-1.5 text-right">
                             <span className={`font-mono ${parado ? "rounded bg-amber-400/25 px-1.5 font-semibold text-amber-800 dark:text-amber-300" : ""}`}>
-                              {it.coberturaInfinita ? "sem venda" : fmt(it.coberturaDias)}
+                              {it.coberturaInfinita ? "—" : fmt(it.coberturaDias)}
                             </span>
                           </td>
                         </tr>
@@ -595,7 +628,7 @@ function SlideOcupacao({ cd, o, itens }: { cd: number; o: OcupacaoCd | null; ite
               )}
               {itens?.itens.length ? (
                 <p className="mt-2 text-xs text-slate-500">
-                  {fmt(itens.totalPallets)} pallets em {fmt(itens.totalItens)} itens na subcategoria · destaque: sem venda ou cobertura acima de {COBERTURA_ALTA} dias.
+                  {fmt(itens.totalPallets)} pallets em {fmt(itens.totalItens)} itens na subcategoria · destaque: cobertura acima de {COBERTURA_ALTA} dias · "—" = sem cobertura no arquivo.
                 </p>
               ) : null}
             </Cartao>

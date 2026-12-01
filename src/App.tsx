@@ -467,7 +467,7 @@ export default function App() {
           />
         )}
 
-        {currentPage === "reuniao-soe" && <ReuniaoSoe theme={theme} />}
+        {currentPage === "reuniao-soe" && <ReuniaoSoe />}
 
         {currentPage === "painel-regionais" && (
           <PainelRegionais 
