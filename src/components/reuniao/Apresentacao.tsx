@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 import { apiFetch } from "../../services/api";
 import {
-  CATEGORIAS_OCUPACAO, NOME_PAUTA, ddmm, fmt, fmtP, montarAgenda, montarBacklog, montarOcupacao, somaDias, titulo,
+  NOME_PAUTA, categoriasDoCd, ddmm, fmt, fmtP, montarAgenda, montarBacklog, montarOcupacao, somaDias, titulo,
   type AgendaCd, type BacklogCd, type ItensResposta, type LinhaBacklog, type OcupacaoCd, type OcupacaoLinha, type Pauta,
   type ValorAgenda,
 } from "./dados";
@@ -129,7 +129,7 @@ export default function Apresentacao({ pauta, onPauta, hoje, dias, agendas, back
     setItens((x) => ({ ...x, [chave]: null }));
     try {
       const q = new URLSearchParams({ cd: String(cd), subCategoria: sub, limite: "10" });
-      CATEGORIAS_OCUPACAO[pauta].forEach((c) => q.append("categoria", c));
+      categoriasDoCd(cd, pauta).forEach((c) => q.append("categoria", c));
       const r = await apiFetch(`/api/ocupacao/itens?${q}`);
       const j: ItensResposta | null = r.ok ? await r.json() : null;
       setItens((x) => ({ ...x, [chave]: j }));

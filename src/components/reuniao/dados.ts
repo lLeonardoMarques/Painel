@@ -27,6 +27,19 @@ export const pautaDaOcupacao = (cat: string): Pauta => (/PERECIV|FLV/.test(norm(
 /** Área externa (ex.: "Liquida 7801" no 1965): fica fora da visão geral, como no filtro "Externa = Não" do painel. */
 export const areaExterna = (cd: number, sub: string) => cd !== 7801 && /7801/.test(sub);
 
+/**
+ * CD que entra inteiro numa pauta (todas as categorias: PGC, perecíveis e FLV) e por isso sai das outras pautas.
+ * O 1942 é discutido completo na pauta Perecíveis.
+ */
+const CD_COMPLETO: Record<Pauta, number[]> = { PGC: [], PER: [1942] };
+const completoEm = (cd: number): Pauta | null =>
+  (Object.keys(CD_COMPLETO) as Pauta[]).find((p) => CD_COMPLETO[p].includes(cd)) ?? null;
+/** O dado (de uma categoria da pauta "daPauta") entra no CD nesta pauta? */
+export const entraNaPauta = (cd: number, pauta: Pauta, daPauta: Pauta) =>
+  completoEm(cd) ? completoEm(cd) === pauta : daPauta === pauta;
+/** Categorias da ocupação para filtrar os itens do CD na pauta (vazio = todas). */
+export const categoriasDoCd = (cd: number, pauta: Pauta): string[] => (completoEm(cd) === pauta ? [] : CATEGORIAS_OCUPACAO[pauta]);
+
 /** Ordem dos CDs na reunião (a dos slides); os demais com dados da pauta vêm depois. */
 export const ORDEM: Record<Pauta, number[]> = { PGC: [409, 1979, 1974, 1953, 1965], PER: [1942] };
 export const NOME_PAUTA: Record<Pauta, string> = { PGC: "PGC (Mercearia)", PER: "Perecíveis" };
@@ -68,17 +81,18 @@ export const corPct = (p: number | null) => (p == null ? "" : p >= 90 ? "text-ro
 /** CDs da pauta: a ordem dos slides e depois quem tem agenda ou backlog da pauta. */
 export function cdsDaPauta(agendas: ValorAgenda[], backlog: LinhaBacklog[], pauta: Pauta): number[] {
   const com = new Set<number>();
-  agendas.forEach((v) => norm(v.departamento) !== "TOTAL GERAL" && pautaDoDepartamento(v.departamento) === pauta && com.add(v.cd));
-  backlog.forEach((l) => pautaDoBacklog(l.categoria) === pauta && com.add(l.cd));
+  agendas.forEach((v) => norm(v.departamento) !== "TOTAL GERAL" && entraNaPauta(v.cd, pauta, pautaDoDepartamento(v.departamento)) && com.add(v.cd));
+  backlog.forEach((l) => entraNaPauta(l.cd, pauta, pautaDoBacklog(l.categoria)) && com.add(l.cd));
   const fixos = ORDEM[pauta];
-  return [...fixos, ...[...com].filter((c) => !fixos.includes(c)).sort((a, b) => a - b)];
+  return [...fixos, ...[...com].filter((c) => !fixos.includes(c)).sort((a, b) => a - b)]
+    .filter((c) => !completoEm(c) || completoEm(c) === pauta);
 }
 
 /** Agendas do CD na pauta, por departamento e o total; disponível que não veio no arquivo = capacidade − realizado. */
 export function montarAgenda(agendas: ValorAgenda[], cd: number, pauta: Pauta, dias: string[]): AgendaCd {
   const porDepto = new Map<string, ValoresDia>();
   agendas
-    .filter((v) => v.cd === cd && norm(v.departamento) !== "TOTAL GERAL" && pautaDoDepartamento(v.departamento) === pauta)
+    .filter((v) => v.cd === cd && norm(v.departamento) !== "TOTAL GERAL" && entraNaPauta(cd, pauta, pautaDoDepartamento(v.departamento)))
     .forEach((v) => {
       const d = porDepto.get(v.departamento) || {};
       (d[v.tipo] ||= {})[v.data] = (d[v.tipo]?.[v.data] || 0) + v.valor;
@@ -101,7 +115,7 @@ export function montarAgenda(agendas: ValorAgenda[], cd: number, pauta: Pauta, d
 
 /** Backlog do CD na pauta: categoria → fornecedores, da categoria com mais senhas para a com menos. */
 export function montarBacklog(backlog: LinhaBacklog[], cd: number, pauta: Pauta): BacklogCd {
-  const linhas = backlog.filter((l) => l.cd === cd && pautaDoBacklog(l.categoria) === pauta);
+  const linhas = backlog.filter((l) => l.cd === cd && entraNaPauta(cd, pauta, pautaDoBacklog(l.categoria)));
   const porCat = new Map<string, LinhaBacklog[]>();
   linhas.forEach((l) => porCat.set(l.categoria, [...(porCat.get(l.categoria) || []), l]));
   const cats = [...porCat.entries()]
@@ -114,7 +128,7 @@ export function montarBacklog(backlog: LinhaBacklog[], cd: number, pauta: Pauta)
 export function montarOcupacao(todas: OcupacaoLinha[] | undefined, cd: number, pauta: Pauta): OcupacaoCd | null {
   if (!todas) return null;
   const ultima = todas.reduce((m, o) => (o.dataOcupacao > m ? o.dataOcupacao : m), "");
-  const ls = todas.filter((o) => o.dataOcupacao === ultima && pautaDaOcupacao(o.categoria) === pauta && !areaExterna(cd, o.subCategoria));
+  const ls = todas.filter((o) => o.dataOcupacao === ultima && entraNaPauta(cd, pauta, pautaDaOcupacao(o.categoria)) && !areaExterna(cd, o.subCategoria));
   const subs = [...new Set(ls.map((o) => o.subCategoria))].map((s) => {
     const x = ls.filter((o) => o.subCategoria === s);
     const cap = x.reduce((a, o) => a + (o.qtdCapacidade || 0), 0), oc = x.reduce((a, o) => a + (o.qtdOcupada || 0), 0);
