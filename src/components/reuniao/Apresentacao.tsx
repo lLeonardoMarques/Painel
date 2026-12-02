@@ -320,17 +320,21 @@ export default function Apresentacao({ pauta, onPauta, hoje, dias, agendas, back
 
 // ------------------------------------------------------------------ peças visuais
 
-function Titulo({ etapa, cd, frase }: { etapa: Etapa; cd: number; frase: React.ReactNode }) {
+function Titulo({ etapa, cd }: { etapa: Etapa; cd: number }) {
   const e = ETAPAS.find((x) => x.v === etapa)!;
   return (
-    <div className="mb-5 sm:mb-7">
-      <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-blue-600 dark:text-blue-400">
-        <e.icon className="h-4 w-4" /> {ETAPAS.indexOf(e) + 1} · {e.t} · CD {cd}
-      </p>
-      <h2 className="mt-2 text-[clamp(1.3rem,2.6vw,2.25rem)] font-semibold leading-tight tracking-tight">{frase}</h2>
-    </div>
+    <h2 className="mb-5 flex items-center gap-2.5 text-[clamp(1.2rem,2.2vw,1.9rem)] font-semibold tracking-tight sm:mb-6">
+      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600/10 text-blue-600 dark:text-blue-400"><e.icon className="h-5 w-5" /></span>
+      <span className="text-blue-600 dark:text-blue-400">{ETAPAS.indexOf(e) + 1}</span> {e.t} <span className="text-slate-400">· CD {cd}</span>
+    </h2>
   );
 }
+
+const Vazio = ({ children, ok }: { children: React.ReactNode; ok?: boolean }) => (
+  <div className={`flex items-center gap-3 rounded-2xl border border-slate-500/10 bg-white p-5 shadow-sm dark:bg-slate-900 ${ok ? "text-emerald-600 dark:text-emerald-400" : "text-slate-500"}`}>
+    {ok && <CheckCircle2 className="h-6 w-6" />} {children}
+  </div>
+);
 
 const Cartao = ({ children, className = "" }: { children: React.ReactNode; className?: string }) => (
   <div className={`rounded-2xl border border-slate-500/10 bg-white p-4 shadow-sm dark:bg-slate-900 sm:p-5 ${className}`}>{children}</div>
@@ -411,16 +415,12 @@ function Capa({ pauta, cds, porCd, onIr }: {
 
 function SlideBacklog({ cd, b }: { cd: number; b: BacklogCd }) {
   const forn = fornecedoresDoBacklog(b);
-  const topo = b.cats[0];
-  const frase = !b.total ? "Sem senhas em backlog hoje"
-    : <>{b.total} senha(s) em backlog{topo && <> · <span className="text-rose-600 dark:text-rose-400">{Math.round((topo.total / b.total) * 100)}% em {topo.cat}</span></>}
-      {forn[0] && forn[0][1] > 1 && <> · {forn[0][0]} concentra {forn[0][1]}</>}</>;
   const max = Math.max(1, ...b.cats.map((c) => c.total));
   return (
     <>
-      <Titulo etapa="backlog" cd={cd} frase={frase} />
+      <Titulo etapa="backlog" cd={cd} />
       {!b.total ? (
-        <Cartao className="flex items-center gap-3 text-emerald-600 dark:text-emerald-400"><CheckCircle2 className="h-6 w-6" /> Nenhuma senha atrasada neste CD na pauta.</Cartao>
+        <Vazio ok>Nenhuma senha em backlog neste CD na pauta.</Vazio>
       ) : (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,2fr)]">
           <Cartao className="flex flex-col gap-5">
@@ -466,11 +466,8 @@ function SlideBacklog({ cd, b }: { cd: number; b: BacklogCd }) {
 // ------------------------------------------------------------------ 2) agendas previstas
 
 function SlideAgenda({ cd, a, la, dias }: { cd: number; a: AgendaCd; la: LeituraAgenda; dias: string[] }) {
-  const piores = la.deptos.filter((d) => d.negativos > 0);
-  const frase = !a.deptos.length ? "Sem agenda importada para os próximos dias"
-    : piores.length
-      ? <><span className="text-rose-600 dark:text-rose-400">{piores.length} departamento(s) acima da capacidade</span> · pior: {titulo(piores[0].nome)} {fmt(piores[0].pior)} em {ddmm(piores[0].diaPior!)}</>
-      : "Agendas dentro da capacidade nos próximos dias";
+  // desvio = capacidade − agendado (negativo: agendado acima da capacidade)
+  const desvio = (v: number | undefined) => (v == null ? "—" : v > 0 ? `+${fmt(v)}` : fmt(v));
   const cel = (disp: number | undefined, cap: number | undefined) => {
     if (disp == null) return "bg-transparent text-slate-400";
     if (disp < 0) return "bg-rose-600 text-white";
@@ -479,7 +476,8 @@ function SlideAgenda({ cd, a, la, dias }: { cd: number; a: AgendaCd; la: Leitura
   };
   return (
     <>
-      <Titulo etapa="agenda" cd={cd} frase={frase} />
+      <Titulo etapa="agenda" cd={cd} />
+      {!a.deptos.length && <Vazio>Sem agenda importada para os próximos dias.</Vazio>}
       {a.deptos.length > 0 && (
         <div className="space-y-5">
           {/* total da pauta por dia */}
@@ -499,7 +497,7 @@ function SlideAgenda({ cd, a, la, dias }: { cd: number; a: AgendaCd; la: Leitura
                   </div>
                   <p className="mt-1.5 text-xs text-slate-500">
                     {uso == null ? "sem capacidade" : `${Math.round(uso)}% da capacidade`} ·{" "}
-                    <b className={(disp ?? 0) < 0 ? "text-rose-600 dark:text-rose-400" : ""}>disponível {fmt(disp)}</b>
+                    <b className={(disp ?? 0) < 0 ? "text-rose-600 dark:text-rose-400" : ""}>desvio {desvio(disp)}</b>
                   </p>
                 </Cartao>
               );
@@ -510,7 +508,7 @@ function SlideAgenda({ cd, a, la, dias }: { cd: number; a: AgendaCd; la: Leitura
             <table className="w-full min-w-[560px] border-separate border-spacing-1 text-sm tabular-nums">
               <thead>
                 <tr className="text-xs uppercase tracking-wide text-slate-500">
-                  <th className="px-2 py-1 text-left font-semibold">Departamento · disponível (agendado / capacidade)</th>
+                  <th className="px-2 py-1 text-left font-semibold">Departamento · agendado (capacidade · desvio)</th>
                   {dias.map((dia) => <th key={dia} className="px-2 py-1 text-center font-semibold">{ddmm(dia)}</th>)}
                 </tr>
               </thead>
@@ -523,10 +521,10 @@ function SlideAgenda({ cd, a, la, dias }: { cd: number; a: AgendaCd; la: Leitura
                       return (
                         <td key={dia} title={`Capacidade ${fmt(cap)} · realizado ${fmt(real)}`}
                           className={`rounded-lg px-2 py-1.5 text-center font-mono font-semibold ${cel(disp, cap)}`}>
-                          <span className="block text-base leading-tight">{disp == null ? "—" : fmt(disp)}</span>
-                          {(cap != null || real != null) && (
+                          <span className="block text-lg leading-tight">{real == null ? "—" : fmt(real)}</span>
+                          {(cap != null || disp != null) && (
                             <span className="mt-0.5 block text-[11px] font-medium leading-tight opacity-90">
-                              agd {fmt(real)} · cap {fmt(cap)}
+                              cap {fmt(cap)} · {desvio(disp)}
                             </span>
                           )}
                         </td>
@@ -536,7 +534,7 @@ function SlideAgenda({ cd, a, la, dias }: { cd: number; a: AgendaCd; la: Leitura
                 ))}
               </tbody>
             </table>
-            <p className="mt-2 text-xs text-slate-500">Número grande: disponível (capacidade − agendado). Embaixo: agd = agendado (realizado da agenda), cap = capacidade. Vermelho: agendado acima da capacidade · amarelo: sobra até 10% da capacidade.</p>
+            <p className="mt-2 text-xs text-slate-500">Número grande: agendado. Embaixo: capacidade e desvio (capacidade − agendado; negativo = agendado acima da capacidade). Vermelho: acima da capacidade · amarelo: sobra até 10% da capacidade.</p>
           </Cartao>
         </div>
       )}
@@ -549,16 +547,11 @@ function SlideAgenda({ cd, a, la, dias }: { cd: number; a: AgendaCd; la: Leitura
 function SlideOcupacao({ cd, o, sub, itens, onSub }: {
   cd: number; o: OcupacaoCd | null; sub: string | null; itens: ItensResposta | null | undefined; onSub: (s: string) => void;
 }) {
-  if (!o) return <><Titulo etapa="ocup" cd={cd} frase="Carregando a ocupação…" /></>;
-  const criticas = o.subs.filter((s) => (s.pct ?? 0) >= LIMITE_CRITICO);
-  const topo = o.subs[0];
-  const frase = !o.subs.length ? "Sem ocupação da pauta neste CD"
-    : <><span style={{ color: corOcup(o.pct) }}>{fmtP(o.pct)} de ocupação</span>
-      {criticas.length ? <> · {criticas.map((s) => titulo(s.n)).join(", ")} acima de {LIMITE_CRITICO}%</>
-        : topo ? <> · mais ocupada: {titulo(topo.n)} ({fmtP(topo.pct)})</> : null}</>;
+  if (!o) return <><Titulo etapa="ocup" cd={cd} /><Vazio>Carregando a ocupação…</Vazio></>;
   return (
     <>
-      <Titulo etapa="ocup" cd={cd} frase={frase} />
+      <Titulo etapa="ocup" cd={cd} />
+      {!o.subs.length && <Vazio>Sem ocupação da pauta neste CD.</Vazio>}
       {o.subs.length > 0 && (
         <div className="space-y-5">
           <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
