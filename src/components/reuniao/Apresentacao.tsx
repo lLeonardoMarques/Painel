@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
-  AlertTriangle, Boxes, CalendarClock, CheckCircle2, ChevronLeft, ChevronRight, Maximize2, Minimize2, PackageX, RefreshCw,
+  AlertTriangle, Boxes, CalendarClock, CheckCircle2, ChevronLeft, ChevronRight, Maximize2, Minimize2, PackageX, RefreshCw, Truck,
 } from "lucide-react";
 import { apiFetch } from "../../services/api";
 import {
@@ -9,19 +9,21 @@ import {
   type AgendaCd, type BacklogCd, type ItensResposta, type LinhaBacklog, type OcupacaoCd, type OcupacaoLinha, type Pauta,
   type ValorAgenda,
 } from "./dados";
+import { ELOS, NOME_ELO, STATUS, cargasDoCd, diasDeFaturamento, indiceElo, isoDoSerial, type Carga, type Sentido, type Status } from "./transferencias";
 
 // ---------------------------------------------------------------------------
 // Reunião S&OE em modo apresentação (é a página): capa com os pontos de atenção do dia e, por CD, três slides na ordem:
-// 1) backlog, 2) agendas previstas, 3) ocupação. Cada slide abre com a leitura do dado (o "porquê olhar"), destaca o
+// 1) backlog, 2) agendas previstas, 3) ocupação, 4) transferências (a receber e a expedir, do Painel de Cargas Regionais). Cada slide abre com a leitura do dado (o "porquê olhar"), destaca o
 // que está fora do normal e, opcionalmente, pula o que não tem ponto a discutir. Mesmos números da página (dados.ts).
 // ---------------------------------------------------------------------------
 
-type Etapa = "backlog" | "agenda" | "ocup";
+type Etapa = "backlog" | "agenda" | "ocup" | "transf";
 interface Slide { chave: string; cd?: number; etapa?: Etapa }
 const ETAPAS: { v: Etapa; t: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { v: "backlog", t: "Backlog", icon: PackageX },
   { v: "agenda", t: "Agendas previstas", icon: CalendarClock },
   { v: "ocup", t: "Ocupação", icon: Boxes },
+  { v: "transf", t: "Transferências", icon: Truck },
 ];
 const LIMITE_ATENCAO = 80, LIMITE_CRITICO = 90;
 const COBERTURA_ALTA = 180;
@@ -52,15 +54,21 @@ function fornecedoresDoBacklog(b: BacklogCd) {
 }
 
 /** Pontos de atenção de um CD, do mais grave para o menos (para a capa). */
-function pontos(cd: number, b: BacklogCd, la: LeituraAgenda, o: OcupacaoCd | null) {
+function pontos(cd: number, b: BacklogCd, la: LeituraAgenda, o: OcupacaoCd | null, tr?: Record<Sentido, Carga[]>) {
   const ps: { peso: number; texto: string; etapa: Etapa }[] = [];
   la.deptos.filter((d) => d.negativos > 0).slice(0, 2).forEach((d) =>
     ps.push({ peso: 100 + Math.abs(d.pior ?? 0), texto: `CD ${cd} · agenda de ${titulo(d.nome)} estoura em ${d.negativos} dia(s) (pior ${fmt(d.pior)} em ${ddmm(d.diaPior!)})`, etapa: "agenda" }));
   if (b.total > 0) ps.push({ peso: 50 + b.total, texto: `CD ${cd} · ${b.total} senha(s) em backlog${b.cats[0] ? `, ${b.cats[0].cat} concentra ${b.cats[0].total}` : ""}`, etapa: "backlog" });
   o?.subs.filter((s) => (s.pct ?? 0) >= LIMITE_CRITICO).slice(0, 2).forEach((s) =>
     ps.push({ peso: 80 + (s.pct ?? 0), texto: `CD ${cd} · ${titulo(s.n)} com ${fmtP(s.pct)} de ocupação`, etapa: "ocup" }));
+  (["receber", "expedir"] as Sentido[]).forEach((sentido) => {
+    const atrasadas = tr?.[sentido].filter((c) => c.status === "red").length || 0;
+    if (atrasadas) ps.push({ peso: 60 + atrasadas * 5, texto: `CD ${cd} · ${atrasadas} transferência(s) atrasada(s) a ${sentido}`, etapa: "transf" });
+  });
   return ps;
 }
+
+interface DadosCd { b: BacklogCd; a: AgendaCd; la: LeituraAgenda; o: OcupacaoCd | null; tr: Record<Sentido, Carga[]> }
 
 // ------------------------------------------------------------------ componente
 
@@ -76,9 +84,14 @@ interface Props {
   erro: string | null;
   atualizadoEm: Date | null;
   onAtualizar: () => void;
+  cargas: Carga[];
+  erroCargas: string | null;
+  cargasAtualizadasEm: string | null;
 }
 
-export default function Apresentacao({ pauta, onPauta, hoje, dias, agendas, backlog, cds, carregando, erro, atualizadoEm, onAtualizar }: Props) {
+export default function Apresentacao({
+  pauta, onPauta, hoje, dias, agendas, backlog, cds, carregando, erro, atualizadoEm, onAtualizar, cargas, erroCargas, cargasAtualizadasEm,
+}: Props) {
   const raiz = useRef<HTMLDivElement>(null);
   const [ocupacao, setOcupacao] = useState<Record<number, OcupacaoLinha[]>>({});
   // itens por "cd|subcategoria" (null = carregando) e a subcategoria escolhida em cada CD
@@ -113,13 +126,16 @@ export default function Apresentacao({ pauta, onPauta, hoje, dias, agendas, back
   }, [cds, hoje]);
 
   const porCd = useMemo(() => {
-    const m: Record<number, { b: BacklogCd; a: AgendaCd; la: LeituraAgenda; o: OcupacaoCd | null }> = {};
+    const m: Record<number, DadosCd> = {};
     cds.forEach((cd) => {
       const a = montarAgenda(agendas, cd, pauta, dias);
-      m[cd] = { b: montarBacklog(backlog, cd, pauta), a, la: lerAgenda(a, dias), o: montarOcupacao(ocupacao[cd], cd, pauta) };
+      m[cd] = {
+        b: montarBacklog(backlog, cd, pauta), a, la: lerAgenda(a, dias), o: montarOcupacao(ocupacao[cd], cd, pauta),
+        tr: { receber: cargasDoCd(cargas, cd, "receber"), expedir: cargasDoCd(cargas, cd, "expedir") },
+      };
     });
     return m;
-  }, [cds, agendas, backlog, pauta, dias, ocupacao]);
+  }, [cds, agendas, backlog, pauta, dias, ocupacao, cargas]);
 
   const pedidos = useRef(new Set<string>());
   const carregarItens = useCallback(async (cd: number, sub: string) => {
@@ -155,6 +171,7 @@ export default function Apresentacao({ pauta, onPauta, hoje, dias, agendas, back
         backlog: d.b.total > 0,
         agenda: d.a.deptos.length > 0,
         ocup: d.o == null || d.o.subs.length > 0, // ainda carregando: mantém
+        transf: d.tr.receber.length + d.tr.expedir.length > 0,
       };
       const etapas = ETAPAS.map((e) => e.v).filter((e) => !pular || tem[e]);
       etapas.forEach((e) => lista.push({ chave: `${cd}-${e}`, cd, etapa: e }));
@@ -282,6 +299,9 @@ export default function Apresentacao({ pauta, onPauta, hoje, dias, agendas, back
                   }} />
               );
             })()}
+            {d && slide?.etapa === "transf" && (
+              <SlideTransferencias key={slide.cd} cd={slide.cd!} tr={d.tr} erro={erroCargas} atualizadoEm={cargasAtualizadasEm} />
+            )}
           </motion.div>
         </AnimatePresence>
       </main>
@@ -350,10 +370,10 @@ const Numero = ({ valor, rotulo, cor }: { valor: string; rotulo: string; cor?: s
 // ------------------------------------------------------------------ capa
 
 function Capa({ pauta, cds, porCd, onIr }: {
-  pauta: Pauta; cds: number[]; porCd: Record<number, { b: BacklogCd; a: AgendaCd; la: LeituraAgenda; o: OcupacaoCd | null }>;
+  pauta: Pauta; cds: number[]; porCd: Record<number, DadosCd>;
   onIr: (cd: number, etapa?: Etapa) => void;
 }) {
-  const atencao = cds.flatMap((cd) => (porCd[cd] ? pontos(cd, porCd[cd].b, porCd[cd].la, porCd[cd].o).map((p) => ({ ...p, cd })) : []))
+  const atencao = cds.flatMap((cd) => (porCd[cd] ? pontos(cd, porCd[cd].b, porCd[cd].la, porCd[cd].o, porCd[cd].tr).map((p) => ({ ...p, cd })) : []))
     .sort((a, b) => b.peso - a.peso);
   const totalBacklog = cds.reduce((s, cd) => s + (porCd[cd]?.b.total || 0), 0);
   return (
@@ -362,7 +382,7 @@ function Capa({ pauta, cds, porCd, onIr }: {
       <h2 className="mt-2 text-[clamp(1.6rem,3.4vw,3rem)] font-semibold leading-tight tracking-tight">
         {atencao.length ? `${new Set(atencao.map((p) => p.cd)).size} de ${cds.length} CDs com pontos de atenção` : "Operação dentro do esperado hoje"}
       </h2>
-      <p className="mt-1 text-slate-500 dark:text-slate-400">{cds.length} CDs · {totalBacklog} senha(s) em backlog · roteiro: backlog → agendas previstas → ocupação</p>
+      <p className="mt-1 text-slate-500 dark:text-slate-400">{cds.length} CDs · {totalBacklog} senha(s) em backlog · roteiro: backlog → agendas previstas → ocupação → transferências</p>
 
       <div className="mt-6 grid gap-5 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         <Cartao>
@@ -401,6 +421,11 @@ function Capa({ pauta, cds, porCd, onIr }: {
                       {!x.a.deptos.length ? "sem agenda" : estouro ? `${estouro} depto(s) estouram` : "ok"}</dd></div>
                   <div className="flex justify-between gap-2"><dt className="text-slate-500">Ocupação</dt>
                     <dd className="font-mono font-semibold" style={{ color: corOcup(x.o?.pct ?? null) }}>{x.o ? fmtP(x.o.pct) : "…"}</dd></div>
+                  <div className="flex justify-between gap-2"><dt className="text-slate-500">Transf. atrasadas</dt>
+                    {(() => {
+                      const at = [...x.tr.receber, ...x.tr.expedir].filter((c) => c.status === "red").length;
+                      return <dd className={`font-mono font-semibold ${at ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>{at}</dd>;
+                    })()}</div>
                 </dl>
               </button>
             );
@@ -631,3 +656,170 @@ function SlideOcupacao({ cd, o, sub, itens, onSub }: {
     </>
   );
 }
+
+// ------------------------------------------------------------------ 4) transferências
+
+/**
+ * Cargas em aberto do CD: a receber (ele é o destino) ou a expedir (ele é a origem), do Painel de Cargas Regionais.
+ * Cartões de situação e de elo filtram a matriz (situação × dia de faturamento por CD parceiro, com os elos abrindo).
+ */
+function SlideTransferencias({ cd, tr, erro, atualizadoEm }: {
+  cd: number; tr: Record<Sentido, Carga[]>; erro: string | null; atualizadoEm: string | null;
+}) {
+  const [sentido, setSentido] = useState<Sentido>(tr.receber.length || !tr.expedir.length ? "receber" : "expedir");
+  const [filtroStatus, setFiltroStatus] = useState<Status | null>(null);
+  const [filtroElo, setFiltroElo] = useState<string | null>(null);
+  const [abertos, setAbertos] = useState<Set<string>>(new Set());
+  const todas = tr[sentido];
+  const filtradas = todas.filter((c) => (!filtroStatus || c.status === filtroStatus) && (!filtroElo || c.elo === filtroElo));
+  const dias = diasDeFaturamento(todas);
+  const cols = STATUS.filter((st) => st.v !== "gray" || todas.some((c) => c.status === "gray"));
+  const parceiro = (c: Carga) => (sentido === "receber" ? c.nomeOrigem : c.nomeDestino);
+  const parceiros = [...new Set(filtradas.map(parceiro))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  const conta = (cs: Carga[], st: Status, d: number | null) => cs.filter((c) => c.status === st && c.faturamento === d).length;
+  const pct = (n: number) => (todas.length ? `${((n / todas.length) * 100).toFixed(1).replace(".", ",")}% do total` : "");
+  const trocarSentido = (s: Sentido) => { setSentido(s); setFiltroStatus(null); setFiltroElo(null); setAbertos(new Set()); };
+  const alternar = (p: string) => setAbertos((x) => { const n = new Set(x); n.has(p) ? n.delete(p) : n.add(p); return n; });
+  const ddmmSerial = (d: number | null) => (d == null ? "s/ data" : ddmm(isoDoSerial(d)));
+
+  const linha = (cs: Carga[], rotulo: React.ReactNode, chave: string, total = false) => (
+    <tr key={chave} className={total ? "border-t border-slate-500/20" : ""}>
+      {rotulo}
+      {cols.map((st) => dias.map((d) => {
+        const n = conta(cs, st.v, d);
+        return (
+          <td key={`${st.v}${d}`} className="px-1 py-1.5 text-center font-mono text-[13px] font-semibold" style={{ color: n ? st.cor : undefined }}>
+            {n || ""}
+          </td>
+        );
+      }))}
+      <td className="px-2 py-1.5 text-center font-mono font-bold">{cs.length}</td>
+    </tr>
+  );
+
+  return (
+    <>
+      <Titulo etapa="transf" cd={cd} />
+      {erro && !todas.length ? <Vazio>{erro}</Vazio> : (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="inline-flex rounded-xl bg-slate-500/10 p-1" role="tablist" aria-label="Sentido">
+              {(["receber", "expedir"] as Sentido[]).map((s) => (
+                <button key={s} type="button" role="tab" aria-selected={sentido === s} onClick={() => trocarSentido(s)}
+                  className={`rounded-lg px-4 py-1.5 text-sm font-semibold transition-colors cursor-pointer ${sentido === s ? "bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white" : "text-slate-500 hover:text-slate-900 dark:hover:text-slate-200"}`}>
+                  {s === "receber" ? "A receber" : "A expedir"} <span className="ml-1 font-mono">{tr[s].length}</span>
+                </button>
+              ))}
+            </div>
+            <span className="text-xs text-slate-500">
+              {sentido === "receber" ? `CD ${cd} como destino` : `CD ${cd} como origem`} · cargas em aberto
+              {atualizadoEm ? ` · base de ${atualizadoEm}` : ""}
+            </span>
+            {(filtroStatus || filtroElo) && (
+              <button type="button" onClick={() => { setFiltroStatus(null); setFiltroElo(null); }}
+                className="rounded-lg bg-slate-500/10 px-2.5 py-1 text-xs font-semibold hover:bg-slate-500/20 cursor-pointer">limpar filtro</button>
+            )}
+          </div>
+
+          {!todas.length ? <Vazio ok>Nenhuma carga em aberto {sentido === "receber" ? "a receber" : "a expedir"}.</Vazio> : (
+            <>
+              {/* situação */}
+              <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(170px,1fr))]">
+                {[{ v: null as Status | null, t: "Total de cargas", cor: "#2563eb", n: todas.length, sub: "cargas em aberto" },
+                  ...STATUS.filter((st) => st.v !== "gray").map((st) => ({ v: st.v as Status | null, t: st.t === "Atrasada" ? "Atrasadas" : st.t === "Atenção" ? "Em atenção" : st.t, cor: st.cor, n: todas.filter((c) => c.status === st.v).length, sub: "" }))]
+                  .map((k) => {
+                    const on = filtroStatus === k.v && k.v != null;
+                    return (
+                      <button key={k.t} type="button" onClick={() => setFiltroStatus(k.v && filtroStatus !== k.v ? k.v : null)}
+                        className={`rounded-2xl border bg-white p-4 text-left shadow-sm transition-colors dark:bg-slate-900 cursor-pointer ${on ? "ring-2" : "border-slate-500/10"}`}
+                        style={{ borderColor: on ? k.cor : undefined, ["--tw-ring-color" as any]: k.cor }}>
+                        <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">{k.t}</div>
+                        <div className="mt-1 font-mono text-[clamp(1.6rem,2.8vw,2.4rem)] font-semibold leading-none" style={{ color: k.cor }}>{k.n}</div>
+                        <div className="mt-1 text-xs text-slate-500">{k.sub || pct(k.n)}</div>
+                      </button>
+                    );
+                  })}
+                <div className="flex flex-col justify-center gap-1.5 rounded-2xl border border-slate-500/10 bg-white p-3 text-xs shadow-sm dark:bg-slate-900">
+                  {[["No CD", todas.filter((c) => indiceElo(c.elo) !== 3).length],
+                    ["Em trânsito", todas.filter((c) => indiceElo(c.elo) === 3).length],
+                    ["Sem classificação", todas.filter((c) => c.status === "gray").length]].map(([t, n]) => (
+                    <div key={t as string} className="flex justify-between gap-2"><span className="font-semibold uppercase tracking-wide text-slate-500">{t}</span><b className="font-mono">{n}</b></div>
+                  ))}
+                </div>
+              </div>
+
+              {/* elos */}
+              <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(150px,1fr))]">
+                {ELOS.map((e, i) => {
+                  const n = todas.filter((c) => (!filtroStatus || c.status === filtroStatus) && c.elo === e).length;
+                  const on = filtroElo === e;
+                  return (
+                    <button key={e} type="button" onClick={() => setFiltroElo(on ? null : e)}
+                      className={`flex items-center justify-between rounded-xl border bg-white px-4 py-3 text-left shadow-sm dark:bg-slate-900 cursor-pointer ${on ? "border-blue-500 ring-1 ring-blue-500" : "border-slate-500/10 hover:bg-slate-500/5"}`}>
+                      <span className="text-sm text-slate-600 dark:text-slate-300">{NOME_ELO[i]}</span>
+                      <span className="font-mono text-xl font-semibold">{n}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* matriz: situação × dia de faturamento por CD parceiro */}
+              <div className="overflow-x-auto rounded-2xl border border-slate-500/10 bg-white shadow-sm dark:bg-slate-900">
+                <table className="w-full border-collapse text-sm tabular-nums">
+                  <thead>
+                    <tr>
+                      <th rowSpan={2} className="sticky left-0 z-10 min-w-[200px] bg-white px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:bg-slate-900">
+                        {sentido === "receber" ? "CD de origem" : "CD de destino"}
+                      </th>
+                      {cols.map((st) => (
+                        <th key={st.v} colSpan={dias.length} className="px-2 py-1.5 text-center text-xs font-bold uppercase tracking-wide text-white" style={{ background: st.cor }}>
+                          {st.t}
+                        </th>
+                      ))}
+                      <th rowSpan={2} className="bg-blue-600 px-3 py-1.5 text-center text-xs font-bold uppercase text-white">Total</th>
+                    </tr>
+                    <tr className="text-[11px] text-slate-500">
+                      {cols.map((st) => dias.map((d) => <th key={`${st.v}${d}`} className="px-1 py-1 font-mono font-medium">{ddmmSerial(d)}</th>))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {parceiros.map((p) => {
+                      const cs = filtradas.filter((c) => parceiro(c) === p);
+                      const aberto = abertos.has(p);
+                      return (
+                        <React.Fragment key={p}>
+                          {linha(cs, (
+                            <th className="sticky left-0 z-10 bg-white px-3 py-1.5 text-left text-[13px] font-semibold dark:bg-slate-900">
+                              <button type="button" onClick={() => alternar(p)} className="flex items-center gap-2 cursor-pointer" aria-expanded={aberto}>
+                                <span className="flex h-5 w-5 items-center justify-center rounded border border-blue-500/50 font-mono text-xs text-blue-600 dark:text-blue-400">{aberto ? "−" : "+"}</span>
+                                {p}
+                              </button>
+                            </th>
+                          ), `t-${p}`, true)}
+                          {aberto && ELOS.map((e, i) => {
+                            const ce = cs.filter((c) => c.elo === e);
+                            return ce.length ? linha(ce, (
+                              <td className="sticky left-0 z-10 bg-white py-1 pl-10 pr-3 text-[12px] text-slate-500 dark:bg-slate-900">↳ {NOME_ELO[i]}</td>
+                            ), `e-${p}-${e}`) : null;
+                          })}
+                        </React.Fragment>
+                      );
+                    })}
+                  </tbody>
+                  <tfoot>
+                    {linha(filtradas, <th className="sticky left-0 z-10 bg-white px-3 py-2 text-left text-xs font-bold uppercase dark:bg-slate-900">Total</th>, "total", true)}
+                  </tfoot>
+                </table>
+              </div>
+              <p className="text-xs text-slate-500">
+                Colunas: dia de faturamento. Situação pelo prazo total e de produção de cada origem → destino (+1 dia para faturamento em
+                quinta ou sexta), como no Painel de Cargas Regionais. Clique no + para abrir os elos do CD; nos cartões, para filtrar.
+              </p>
+            </>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+

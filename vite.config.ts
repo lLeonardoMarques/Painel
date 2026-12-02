@@ -118,6 +118,15 @@ export default defineConfig(() => {
           configure: semOrigemDoNavegador,
         },
 
+        // Transferências (Reunião S&OE): painel de cargas regionais em outro servidor (PHP)
+        '/painel-cargas': {
+          target: 'http://10.210.4.137:8080',
+          changeOrigin: true,
+          secure: false,
+          rewrite: () => '/Painel_Cargas_Regionais/api.php',
+          configure: semOrigemDoNavegador,
+        },
+
         // 🔥 API GENÉRICA - POR ÚLTIMO (fallback)
         '/api': {
           target: 'http://10.210.1.242:8080',
