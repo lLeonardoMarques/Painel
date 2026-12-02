@@ -74,8 +74,8 @@ const CATEGORIAS_POR_CD: Record<string, string[]> = {
 
 // cidade de cada CD (a mesma do Painel Gerencial)
 const CIDADE_POR_CD: Record<string, string> = {
-  "409": "Brasília / DF", "930": "Cabo / PE", "941": "São Paulo / SP", "1942": "Gravataí / RS", "1953": "Caxias / RJ",
-  "1965": "Osasco / SP", "1974": "Fortaleza / CE", "1979": "Jaboatão / PE", "1984": "Curitiba / PR", "7801": "São Paulo / SP",
+  "409": "Caxias / RJ", "930": "São Paulo / SP", "941": "São Paulo / SP", "1942": "São Paulo / SP", "1953": "Cabo / PE",
+  "1965": "São Paulo / SP", "1974": "Fortaleza / CE", "1979": "Brasília / DF", "1984": "Cabo / PE", "7801": "São Paulo / SP",
 };
 
 interface ResumoCd {
@@ -278,11 +278,11 @@ export default function Inicio({ user, onPageChange }: InicioProps) {
               {saudacao}
               {primeiroNome ? `, ${primeiroNome}` : ""}
             </h1>
-            <p className="mt-1 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+            {/* <p className="mt-1 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
               {emAtencao > 0
                 ? `${emAtencao} CD${emAtencao > 1 ? "s" : ""} em atenção hoje. O resumo de cada um está abaixo.`
                 : "Este é o resumo da operação de hoje por centro de distribuição."}
-            </p>
+            </p> */}
 
             
           </div>
@@ -362,9 +362,9 @@ export default function Inicio({ user, onPageChange }: InicioProps) {
             ))}
           </div>
 
-          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
+          {/* <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
             Capacidades planejadas para {new Date(`${hoje}T12:00:00`).toLocaleDateString("pt-BR")} · ocupação do último fechamento · clique num número para ver o mês dia a dia.
-          </p>
+          </p> */}
         </section>
       </div>
 

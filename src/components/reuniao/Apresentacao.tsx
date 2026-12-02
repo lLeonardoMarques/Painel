@@ -306,7 +306,7 @@ export default function Apresentacao({
         </AnimatePresence>
       </main>
 
-      rodapé: progresso e navegação
+  
       <footer className="border-t border-slate-500/10 bg-white/80 px-4 py-2 backdrop-blur dark:bg-slate-900/80 sm:px-6">
         <div className="mb-2 h-1 overflow-hidden rounded-full bg-slate-500/15">
           <div className="h-full rounded-full bg-blue-600 transition-all duration-300" style={{ width: `${((idx + 1) / slides.length) * 100}%` }} />

@@ -1844,11 +1844,12 @@ ${cdLines}
             style={{ overflow: "hidden" }}
           >
             <div className="left-info">
-              <span>{isRegionais ? "Status Operação · Regionais (Fora de SP)" : "Status Operação · Matriz (SP)"}</span>
-              <span className="text-slate-400">·</span>
+              <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">{isRegionais ? "Status Operação · Regionais (Fora de SP)" : "Status Operação · Matriz (SP)"}</span>
+              {/* <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">Reunião S&OE · </p> */}
+              {/* <span className="text-slate-400">·</span>
               <span className="text-slate-500 font-normal">{lastUpdated}</span>
 
-              {/* Badge de status da API http://10.210.1.242:8090/api/resumo */}
+              
               <span
                 className={`inline-flex items-center gap-1.5 text-[10px] font-semibold px-2 py-0.5 rounded-full border transition-colors ${
                   apiStatusSource === "LIVE"
@@ -1863,19 +1864,19 @@ ${cdLines}
                   }`}
                 />
                 {apiStatusSource === "LIVE" ? "API 10.210.1.242:8090 Conectada" : "API 10.210.1.242:8090 (Sincronizada)"}
-              </span>
+              </span> */}
             </div>
 
             <div className="actions-group">
               {/* BOTÃO MINIMIZAR A TOOLBAR */}
-              <button
+              {/* <button
                 onClick={toggleToolbar}
                 title="Minimizar barra superior"
                 className="exec-btn"
               >
                 <ChevronUp className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
                 <span>Minimizar</span>
-              </button>
+              </button> */}
 
               {/* COPIAR IMAGEM (1 CLIQUE PARA CTRL+V NO OUTLOOK / TEAMS) */}
               <button
@@ -1941,7 +1942,7 @@ ${cdLines}
               <button
                 onClick={handleRefresh}
                 disabled={isRefreshing}
-                title="Atualizar dados da API http://10.210.1.242:8090/api/resumo"
+                
                 className="exec-btn"
               >
                 <RefreshCw
@@ -1953,9 +1954,9 @@ ${cdLines}
               </button>
 
               {/* FULLSCREEN */}
-              <button onClick={toggleFullscreen} title="Tela Cheia" className="exec-btn">
+              {/* <button onClick={toggleFullscreen} title="Tela Cheia" className="exec-btn">
                 {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-              </button>
+              </button> */}
             </div>
           </motion.div>
         )}
@@ -2011,27 +2012,21 @@ ${cdLines}
         <div className="page" ref={captureRef} id="painel-operacao-cds">
           <div className="masthead">
             <div>
-              <h1>
-                {isRegionais
-                  ? "Status Diário da Operação — Regionais Fora de SP"
-                  : "Status Diário da Operação — Centros de Distribuição"}
+              <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+                Status Diário da Operação
+                
               </h1>
-              <div className="sub">
+              {/* <div className="sub">
                 {isRegionais
                   ? "Centrais Regionais: CD 409 (Brasília) · CD 1974 (Fortaleza) · CD 1979 (Jaboatão) · CD 1984 (Curitiba) · CD 1953 (Caxias)"
                   : "Centrais São Paulo: CD 1965 (Osasco) · CD 1942 (Gravataí) · CD 930 (Cabo) · CD 7801 (São Paulo)"}
-              </div>
+              </div> */}
             </div>
             <div className="meta">
               <div>
                 <strong>{currentDate}</strong> · {currentTime}
               </div>
-              <div>
-                Distribuição:{" "}
-                {isRegionais
-                  ? "Supply Chain / Regionais Fora de SP"
-                  : data.distribuicao || "Supply Chain / Operações CD"}
-              </div>
+              {/* <  */}
             </div>
           </div>
 
@@ -2509,13 +2504,13 @@ ${cdLines}
           </div>
 
           {/* RODAPÉ DO PAINEL */}
-          <div className="footer">
+          {/* <div className="footer">
             <span className="flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
               Fonte: API Corporativa (http://10.210.1.242:8090/api/resumo) · {currentDate} às {currentTime}
             </span>
             <span>GPA Logistics · Status Operação Centros de Distribuição</span>
-          </div>
+          </div> */}
         </div>
       </div>
 
@@ -2985,9 +2980,9 @@ ${cdLines}
                             }`}
                           >
                             <span>📦 1º Quadrante: Ocupação CD</span>
-                            <span className="text-[10px] px-2 py-0.5 rounded font-bold uppercase tracking-wider bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                            {/* <span className="text-[10px] px-2 py-0.5 rounded font-bold uppercase tracking-wider bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                               API Externa: 10.210.1.242:8090
-                            </span>
+                            </span> */}
                           </h4>
                           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                             Dados integrados diretamente da API corporativa (/api/resumo). Atualizados dinamicamente.

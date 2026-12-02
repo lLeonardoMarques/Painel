@@ -134,13 +134,13 @@ export function CartaoCd({ d, index, carregando, onAbrir, onVerCapacidades }: {
                 <div className={`${valor} !text-slate-300 dark:!text-slate-600`}>—</div>
               )}
             </Metrica>
-            <div className="grid grid-cols-2 border-b border-slate-500/10">
+            {/* <div className="grid grid-cols-2 border-b border-slate-500/10">
               <Metrica icon={Scissors} label="% Corte" borda={false}><EmBreve /></Metrica>
               <div className="border-l border-slate-500/10 pl-1.5">
                 <Metrica icon={Users} label="HC planejado" borda={false}><EmBreve /></Metrica>
               </div>
             </div>
-            <Metrica icon={Gauge} label="% Nível de serviço" borda={false}><EmBreve /></Metrica>
+            <Metrica icon={Gauge} label="% Nível de serviço" borda={false}><EmBreve /></Metrica> */}
 
             <div className="mt-auto pt-2">
               <div className="flex flex-wrap gap-1.5">
