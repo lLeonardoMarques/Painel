@@ -45,10 +45,10 @@ const STORAGE_KEYS = {
 } as const;
 
 // 1 hora de validade da sessão (60 minutos = 3.600.000 ms)
-const SESSION_DURATION_MS = 60 * 60 * 1000;
+const SESSION_DURATION_MS = 3 * 60 * 60 * 1000;
 const DEFAULT_PAGE = "inicio";
 const DEFAULT_TAB = "outbound";
-const DEFAULT_THEME = "dark";
+const DEFAULT_THEME = "light";
 const NOTIFICATION_DURATION = 4000;
 
 // ============================================
@@ -77,7 +77,7 @@ const storageManager = {
       if (loginTimeStr) {
         const loginTime = parseInt(loginTimeStr, 10);
         if (!isNaN(loginTime) && Date.now() - loginTime >= SESSION_DURATION_MS) {
-          console.warn("⏳ Sessão expirada após 1 hora. Limpando dados do usuário.");
+          console.warn("⏳ Sessão expirada após 3 hora. Limpando dados do usuário.");
           storageManager.removeUser(true);
           return null;
         }
@@ -153,7 +153,7 @@ export default function App() {
   const [sessionExpiredNotice, setSessionExpiredNotice] = useState<string | null>(() => {
     if (storageManager.hasSessionExpiredNotice()) {
       storageManager.clearSessionExpiredNotice();
-      return "Sua sessão expirou após 1 hora de uso contínuo por motivos de segurança. Por favor, realize o login novamente.";
+      return "Sua sessão expirou após 3 hora de uso contínuo por motivos de segurança. Por favor, realize o login novamente.";
     }
     return null;
   });
@@ -568,4 +568,4 @@ export default function App() {
       
     </div>
   );
-}
+}
