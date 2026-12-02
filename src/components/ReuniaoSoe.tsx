@@ -72,7 +72,7 @@ export default function ReuniaoSoe() {
     }
   }, [pauta]);
 
-  const cds = useMemo(() => cdsDaPauta(agendas, backlog, pauta), [agendas, backlog, pauta]);
+  const cds = useMemo(() => cdsDaPauta(pauta), [pauta]);
   const cargas: Carga[] = useMemo(() => (baseCargas ? classificar(baseCargas, serial(hoje)) : []), [baseCargas, hoje]);
 
   return (

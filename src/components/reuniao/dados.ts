@@ -29,9 +29,10 @@ export const areaExterna = (cd: number, sub: string) => cd !== 7801 && /7801/.te
 
 /**
  * CD que entra inteiro numa pauta (todas as categorias: PGC, perecíveis e FLV) e por isso sai das outras pautas.
- * O 1942 é discutido completo na pauta Perecíveis.
+ * O 1965 é discutido completo na pauta PGC (inclui Peixaria, para a agenda bater com o total do CD) e o 1942 na pauta
+ * Perecíveis (inclui PAS).
  */
-const CD_COMPLETO: Record<Pauta, number[]> = { PGC: [], PER: [1942] };
+const CD_COMPLETO: Record<Pauta, number[]> = { PGC: [1965], PER: [1942] };
 const completoEm = (cd: number): Pauta | null =>
   (Object.keys(CD_COMPLETO) as Pauta[]).find((p) => CD_COMPLETO[p].includes(cd)) ?? null;
 /** O dado (de uma categoria da pauta "daPauta") entra no CD nesta pauta? */
@@ -40,7 +41,7 @@ export const entraNaPauta = (cd: number, pauta: Pauta, daPauta: Pauta) =>
 /** Categorias da ocupação para filtrar os itens do CD na pauta (vazio = todas). */
 export const categoriasDoCd = (cd: number, pauta: Pauta): string[] => (completoEm(cd) === pauta ? [] : CATEGORIAS_OCUPACAO[pauta]);
 
-/** Ordem dos CDs na reunião (a dos slides); os demais com dados da pauta vêm depois. */
+/** CDs de cada pauta, na ordem dos slides da reunião (só eles aparecem). */
 export const ORDEM: Record<Pauta, number[]> = { PGC: [409, 1979, 1974, 1953, 1965], PER: [1942] };
 export const NOME_PAUTA: Record<Pauta, string> = { PGC: "PGC (Mercearia)", PER: "Perecíveis" };
 /** Categorias da ocupação de cada pauta (o "Categoria Master" do arquivo de itens). */
@@ -78,15 +79,8 @@ export const fmtP = (v: number | null) => (v == null ? "—" : `${v.toLocaleStri
 export const titulo = (s: string) => (s.length <= 3 ? s : s.toLowerCase().replace(/(^|[\s/(-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase()));
 export const corPct = (p: number | null) => (p == null ? "" : p >= 90 ? "text-rose-600 dark:text-rose-400" : p > 70 ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400");
 
-/** CDs da pauta: a ordem dos slides e depois quem tem agenda ou backlog da pauta. */
-export function cdsDaPauta(agendas: ValorAgenda[], backlog: LinhaBacklog[], pauta: Pauta): number[] {
-  const com = new Set<number>();
-  agendas.forEach((v) => norm(v.departamento) !== "TOTAL GERAL" && entraNaPauta(v.cd, pauta, pautaDoDepartamento(v.departamento)) && com.add(v.cd));
-  backlog.forEach((l) => entraNaPauta(l.cd, pauta, pautaDoBacklog(l.categoria)) && com.add(l.cd));
-  const fixos = ORDEM[pauta];
-  return [...fixos, ...[...com].filter((c) => !fixos.includes(c)).sort((a, b) => a - b)]
-    .filter((c) => !completoEm(c) || completoEm(c) === pauta);
-}
+/** CDs da pauta: só os dos slides da reunião, na ordem deles. */
+export const cdsDaPauta = (pauta: Pauta): number[] => [...ORDEM[pauta]];
 
 /** Agendas do CD na pauta, por departamento e o total; disponível que não veio no arquivo = capacidade − realizado. */
 export function montarAgenda(agendas: ValorAgenda[], cd: number, pauta: Pauta, dias: string[]): AgendaCd {
@@ -105,10 +99,25 @@ export function montarAgenda(agendas: ValorAgenda[], cd: number, pauta: Pauta, d
       }
     });
   });
-  const total: ValoresDia = {};
+  let total: ValoresDia = {};
   porDepto.forEach((d) => TIPOS.forEach(({ v }) => dias.forEach((dia) => {
     if (d[v]?.[dia] != null) (total[v] ||= {})[dia] = (total[v]?.[dia] || 0) + d[v][dia];
   })));
+  // CD completo na pauta: o total é a linha "TOTAL GERAL" do arquivo (no 1965 ela tem capacidade que não está em
+  // nenhum departamento, e é o número da reunião)
+  if (completoEm(cd) === pauta) {
+    const geral: ValoresDia = {};
+    agendas.filter((v) => v.cd === cd && norm(v.departamento) === "TOTAL GERAL")
+      .forEach((v) => ((geral[v.tipo] ||= {})[v.data] = (geral[v.tipo]?.[v.data] || 0) + v.valor));
+    if (geral.CAPACIDADE) {
+      dias.forEach((dia) => {
+        if (geral.DISPONIVEL?.[dia] == null && (geral.CAPACIDADE?.[dia] != null || geral.REALIZADO?.[dia] != null)) {
+          (geral.DISPONIVEL ||= {})[dia] = (geral.CAPACIDADE?.[dia] || 0) - (geral.REALIZADO?.[dia] || 0);
+        }
+      });
+      total = geral;
+    }
+  }
   const deptos = [...porDepto.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([nome, v]) => ({ nome, v }));
   return { deptos, total };
 }
