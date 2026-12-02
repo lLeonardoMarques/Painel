@@ -1334,10 +1334,11 @@ export default function PainelPFA({ theme = "dark", modo = "planejamento", aba =
                     <YAxis tick={axisStyle()} axisLine={false} tickLine={false} />
                     <Tooltip content={<CustomTooltip />} cursor={{ fill: T.cursor }} />
                     <Legend wrapperStyle={{ fontSize: 10, fontFamily: "var(--font-sans)", color: T.textSecondary }} />
-                    <Bar dataKey="CapacidadeInbound" name="Capacidade" stackId="capacidade" fill={T.barra1}>
+                    
+                      <Line type="monotone" dataKey="CapacidadeInbound" stroke={T.barra1} strokeWidth={1.5} dot={false} />
                     <LabelList dataKey="CapacidadeInbound" position="center" fill={T.black} fontSize={11}
                       formatter={(v) => Number(v).toLocaleString("pt-BR")} angle={-90}/>
-                    </Bar>
+                  
                     <Bar dataKey="RecebimentoRemunerado" name="Recebimento Remunerado" stackId="capacidade" fill={T.barra2} radius={[3, 3, 0, 0]}>
                     <LabelList dataKey="RecebimentoRemunerado" position="center" fill={T.black} fontSize={11}
                       formatter={(v) => Number(v).toLocaleString("pt-BR")}  angle={-90}/>
