@@ -1213,36 +1213,37 @@ ${cdLines}
   return (
     <div className={`painel-wrapper ${isDark ? "dark" : "light"}`}>
       <style>{`
+        /* Paleta do sistema (Tailwind slate · emerald · amber · rose · blue), igual às demais telas */
         :root, .painel-wrapper.light {
-          --ink: #1c2430; --ink-soft: #5b6675; --line: #d8dde3;
-          --panel: #ffffff; --bg: #eef1f4;
-          --toolbar-bg: #ffffff; --btn-bg: #ffffff; --btn-hover: #f6f7f9;
-          --cd-head-bg: #ffffff; --cd-corner-bg: #f6f7f9; --row-label-bg: #f6f7f9;
-          --cell-bg: #ffffff; --cell-hover: #fafbfc; --kpi-bg: #f6f7f9;
-          --bar-track: #e5e8ec; --alert-neutral-bg: #f6f7f9;
-          --dashed-line: rgba(0, 0, 0, 0.08);
-          --ok: #1f8a5c; --ok-bg: #e6f4ec;
-          --warn: #b9770e; --warn-bg: #fbf0dd;
-          --bad: #b3302a; --bad-bg: #faeae9;
-          --navy: #1c2b3f;
+          --ink: #0f172a; --ink-soft: #64748b; --line: #e2e8f0;
+          --panel: #ffffff; --bg: transparent;
+          --toolbar-bg: transparent; --btn-bg: rgba(100, 116, 139, 0.1); --btn-hover: rgba(100, 116, 139, 0.16);
+          --cd-head-bg: #ffffff; --cd-corner-bg: #f8fafc; --row-label-bg: #f8fafc;
+          --cell-bg: #ffffff; --cell-hover: #f8fafc; --kpi-bg: #f1f5f9;
+          --bar-track: #e2e8f0; --alert-neutral-bg: #f1f5f9;
+          --dashed-line: rgba(100, 116, 139, 0.15);
+          --ok: #059669; --ok-bg: rgba(16, 185, 129, 0.12);
+          --warn: #d97706; --warn-bg: rgba(245, 158, 11, 0.14);
+          --bad: #e11d48; --bad-bg: rgba(244, 63, 94, 0.1);
+          --navy: #2563eb;
         }
         .painel-wrapper.dark {
-          --ink: #f1f5f9; --ink-soft: #94a3b8; --line: #26334a;
-          --panel: #0f172a; --bg: #070b14;
-          --toolbar-bg: #0c1424; --btn-bg: #162035; --btn-hover: #1f2d4a;
-          --cd-head-bg: #111a2f; --cd-corner-bg: #0d1527; --row-label-bg: #0d1527;
-          --cell-bg: #0f172a; --cell-hover: #15223c; --kpi-bg: #141f36;
-          --bar-track: #1e2a3e; --alert-neutral-bg: #141f36;
-          --dashed-line: rgba(255, 255, 255, 0.1);
-          --ok: #34d399; --ok-bg: rgba(16, 185, 129, 0.18);
-          --warn: #fbbf24; --warn-bg: rgba(245, 158, 11, 0.18);
-          --bad: #f87171; --bad-bg: rgba(239, 68, 68, 0.18);
-          --navy: #0b1326;
+          --ink: #f1f5f9; --ink-soft: #94a3b8; --line: #1e293b;
+          --panel: #0f172a; --bg: transparent;
+          --toolbar-bg: transparent; --btn-bg: rgba(100, 116, 139, 0.15); --btn-hover: rgba(100, 116, 139, 0.25);
+          --cd-head-bg: #0f172a; --cd-corner-bg: #111c33; --row-label-bg: #111c33;
+          --cell-bg: #0f172a; --cell-hover: #131f38; --kpi-bg: #16223b;
+          --bar-track: #1e293b; --alert-neutral-bg: #16223b;
+          --dashed-line: rgba(148, 163, 184, 0.12);
+          --ok: #34d399; --ok-bg: rgba(16, 185, 129, 0.15);
+          --warn: #fbbf24; --warn-bg: rgba(245, 158, 11, 0.15);
+          --bad: #fb7185; --bad-bg: rgba(244, 63, 94, 0.14);
+          --navy: #60a5fa;
         }
         .painel-wrapper {
           width: 100%; height: 100%; display: flex; flex-direction: column;
           background: var(--bg); overflow: hidden;
-          font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+          font-family: var(--font-sans);
           color: var(--ink); -webkit-font-smoothing: antialiased;
           transition: background-color 0.2s ease, color 0.2s ease;
         }
@@ -1769,6 +1770,55 @@ ${cdLines}
           gap: 12px;
           white-space: nowrap;
         }
+        /* ===== Padrão visual do sistema ===== */
+        .exec-toolbar {
+          height: 52px; border-bottom: none; padding: 0 clamp(12px, 1.2vw, 20px);
+        }
+        .exec-toolbar .left-info { font-size: 12px; font-weight: 600; }
+        .exec-toolbar .pill-indicator { padding: 3px 9px; font-size: 10.5px; }
+        .exec-btn {
+          height: 34px; padding: 0 12px; border-radius: 12px; border: none;
+          font-size: 12px; font-weight: 600; background: var(--btn-bg);
+        }
+        .exec-btn:hover { background: var(--btn-hover); border-color: transparent; }
+        .exec-btn.primary, .exec-btn.edit, .painel-wrapper.dark .exec-btn.edit { background: #2563eb; border: none; color: #fff; }
+        .exec-btn.primary:hover, .exec-btn.edit:hover { background: #1d4ed8; }
+        .view-selector-container { height: 34px; padding: 3px; border: none; border-radius: 12px; background: var(--btn-bg); }
+        .view-selector-btn { height: 28px; padding: 0 12px; border-radius: 9px; font-size: 12px; }
+        .view-selector-btn.active { background: var(--panel); color: var(--ink); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12); }
+        .toolbar-restore-btn { border-radius: 12px; height: 34px; background: #2563eb; border: none; }
+
+        .painel-content-container { padding: clamp(4px, 0.8vh, 12px) clamp(8px, 1vw, 20px) clamp(8px, 1.2vh, 16px); }
+        .page {
+          border-radius: 16px; border: 1px solid var(--line);
+          box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+        }
+        .masthead {
+          background: var(--panel); color: var(--ink);
+          border-bottom: 1px solid var(--line);
+          padding: clamp(8px, 1vh, 14px) clamp(14px, 1.3vw, 22px);
+        }
+        .masthead h1 { font-family: var(--font-display); font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
+        .masthead .sub { color: var(--ink-soft); }
+        .masthead .meta { color: var(--ink-soft); }
+        .masthead .meta strong { color: var(--ink); }
+
+        .cd-head { border-bottom: 1px solid var(--line); }
+        .cd-head h3 { font-family: var(--font-mono); font-weight: 700; letter-spacing: 0; text-transform: none; }
+        .status-pill { border-radius: 9999px; box-shadow: none; padding: 2px 8px; }
+        .row-label h2 { font-family: var(--font-display); font-weight: 600; color: var(--ink-soft); letter-spacing: .06em; }
+
+        .gauge-top .pct, .big-number, .kpi-mini .value, .alert-list .val { font-family: var(--font-mono); font-weight: 600; }
+        .bar-track { border: none; border-radius: 9999px; overflow: hidden; }
+        .bar-fill { border-radius: 9999px; }
+        .bar-target { border-radius: 2px; background: var(--ink-soft); }
+        .painel-wrapper.dark .bar-target { background: #cbd5e1; }
+        .kpi-mini { border: none; border-radius: 8px; padding: 3px 6px; }
+        .alert-box { border-radius: 10px; border-color: color-mix(in srgb, var(--bad) 35%, transparent); }
+        .alert-box.warn-box { border-color: color-mix(in srgb, var(--warn) 35%, transparent); }
+        .alert-box.neutral { border-color: var(--line); }
+        .footer { background: var(--panel); }
+
         @media print {
           .exec-toolbar, .hide-on-capture, .toolbar-restore-btn { display: none !important; }
           .painel-content-container { padding: 0 !important; background: transparent !important; }
@@ -1787,7 +1837,7 @@ ${cdLines}
           <motion.div
             key="toolbar"
             initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 38, opacity: 1 }}
+            animate={{ height: 52, opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             transition={{ duration: 0.2, ease: "easeInOut" }}
             className="exec-toolbar hide-on-capture"
