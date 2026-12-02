@@ -32,18 +32,18 @@ const corOcup = (p: number | null) => (p == null ? "#94a3b8" : p >= LIMITE_CRITI
 
 // ------------------------------------------------------------------ leituras (o resumo de cada slide)
 
-interface LeituraAgenda { deptos: { nome: string; v: AgendaCd["deptos"][number]["v"]; pior: number | null; diaPior: string | null; negativos: number }[]; estouros: number }
+interface LeituraAgenda { deptos: { nome: string; v: AgendaCd["deptos"][number]["v"]; desvio: number | null; diadesvio: string | null; negativos: number }[]; estouros: number }
 function lerAgenda(a: AgendaCd, dias: string[]): LeituraAgenda {
   const deptos = a.deptos.map((d) => {
-    let pior: number | null = null, diaPior: string | null = null, negativos = 0;
+    let desvio: number | null = null, diadesvio: string | null = null, negativos = 0;
     dias.forEach((dia) => {
       const x = d.v.DISPONIVEL?.[dia];
       if (x == null) return;
       if (x < 0) negativos++;
-      if (pior == null || x < pior) { pior = x; diaPior = dia; }
+      if (desvio == null || x < desvio) { desvio = x; diadesvio = dia; }
     });
-    return { nome: d.nome, v: d.v, pior, diaPior, negativos };
-  }).sort((x, y) => (x.pior ?? 1e9) - (y.pior ?? 1e9));
+    return { nome: d.nome, v: d.v, desvio, diadesvio, negativos };
+  }).sort((x, y) => (x.desvio ?? 1e9) - (y.desvio ?? 1e9));
   return { deptos, estouros: deptos.filter((d) => d.negativos > 0).length };
 }
 
@@ -57,7 +57,7 @@ function fornecedoresDoBacklog(b: BacklogCd) {
 function pontos(cd: number, b: BacklogCd, la: LeituraAgenda, o: OcupacaoCd | null, tr?: Record<Sentido, Carga[]>) {
   const ps: { peso: number; texto: string; etapa: Etapa }[] = [];
   la.deptos.filter((d) => d.negativos > 0).slice(0, 2).forEach((d) =>
-    ps.push({ peso: 100 + Math.abs(d.pior ?? 0), texto: `CD ${cd} · agenda de ${titulo(d.nome)} estoura em ${d.negativos} dia(s) (pior ${fmt(d.pior)} em ${ddmm(d.diaPior!)})`, etapa: "agenda" }));
+    ps.push({ peso: 100 + Math.abs(d.desvio ?? 0), texto: `CD ${cd} · agenda de ${titulo(d.nome)} estoura em ${d.negativos} dia(s) (desvio ${fmt(d.desvio)} em ${ddmm(d.diadesvio!)})`, etapa: "agenda" }));
   if (b.total > 0) ps.push({ peso: 50 + b.total, texto: `CD ${cd} · ${b.total} senha(s) em backlog${b.cats[0] ? `, ${b.cats[0].cat} concentra ${b.cats[0].total}` : ""}`, etapa: "backlog" });
   o?.subs.filter((s) => (s.pct ?? 0) >= LIMITE_CRITICO).slice(0, 2).forEach((s) =>
     ps.push({ peso: 80 + (s.pct ?? 0), texto: `CD ${cd} · ${titulo(s.n)} com ${fmtP(s.pct)} de ocupação`, etapa: "ocup" }));
@@ -256,15 +256,15 @@ export default function Apresentacao({
               </button>
             ))}
           </div>
-          <button type="button" onClick={onAtualizar} disabled={carregando} title="Recarregar agendas, backlog e ocupação"
+          {/* <button type="button" onClick={onAtualizar} disabled={carregando} title="Recarregar agendas, backlog e ocupação"
             className="flex h-9 items-center gap-1.5 rounded-lg bg-slate-500/10 px-2.5 text-xs font-semibold hover:bg-slate-500/20 disabled:opacity-50 cursor-pointer">
             <RefreshCw className={`h-4 w-4 ${carregando ? "animate-spin" : ""}`} />
             <span className="hidden md:inline">{atualizadoEm ? atualizadoEm.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "Atualizar"}</span>
-          </button>
-          <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300" title="Não mostra o slide sem nada a discutir (sem backlog, sem agenda)">
+          </button> */}
+          {/* <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300" title="Não mostra o slide sem nada a discutir (sem backlog, sem agenda)">
             <input type="checkbox" checked={pular} onChange={(e) => setPular(e.target.checked)} className="h-4 w-4 accent-blue-600" />
             Pular o que está ok
-          </label>
+          </label> */}
           <button type="button" onClick={alternarTelaCheia} title="Tela cheia (F)" className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-500/10 hover:bg-slate-500/20 cursor-pointer">
             {telaCheia ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
           </button>
@@ -306,7 +306,7 @@ export default function Apresentacao({
         </AnimatePresence>
       </main>
 
-      {/* rodapé: progresso e navegação */}
+      rodapé: progresso e navegação
       <footer className="border-t border-slate-500/10 bg-white/80 px-4 py-2 backdrop-blur dark:bg-slate-900/80 sm:px-6">
         <div className="mb-2 h-1 overflow-hidden rounded-full bg-slate-500/15">
           <div className="h-full rounded-full bg-blue-600 transition-all duration-300" style={{ width: `${((idx + 1) / slides.length) * 100}%` }} />
@@ -327,7 +327,7 @@ export default function Apresentacao({
               );
             })}
           </div>
-          <span className="hidden font-mono text-xs text-slate-500 md:inline">{idx + 1}/{slides.length} · ← → espaço · F tela cheia</span>
+          {/* <span className="hidden font-mono text-xs text-slate-500 md:inline">{idx + 1}/{slides.length} · ← → espaço · F tela cheia</span> */}
           <button type="button" onClick={() => ir(idx + 1)} disabled={idx >= slides.length - 1} aria-label="Próximo"
             className="flex h-9 items-center gap-1 rounded-lg bg-blue-600 px-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-40 cursor-pointer">
             <span className="hidden sm:inline">Próximo</span> <ChevronRight className="h-4 w-4" />
@@ -382,7 +382,7 @@ function Capa({ pauta, cds, porCd, onIr }: {
       <h2 className="mt-2 text-[clamp(1.6rem,3.4vw,3rem)] font-semibold leading-tight tracking-tight">
         {atencao.length ? `${new Set(atencao.map((p) => p.cd)).size} de ${cds.length} CDs com pontos de atenção` : "Operação dentro do esperado hoje"}
       </h2>
-      <p className="mt-1 text-slate-500 dark:text-slate-400">{cds.length} CDs · {totalBacklog} senha(s) em backlog · roteiro: backlog → agendas previstas → ocupação → transferências</p>
+      <p className="mt-1 text-slate-500 dark:text-slate-400">{cds.length} CDs · {totalBacklog} senha(s) em backlog</p>
 
       <div className="mt-6 grid gap-5 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         <Cartao>
@@ -418,7 +418,7 @@ function Capa({ pauta, cds, porCd, onIr }: {
                     <dd className={`font-mono font-semibold ${x.b.total ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>{x.b.total}</dd></div>
                   <div className="flex justify-between gap-2"><dt className="text-slate-500">Agenda</dt>
                     <dd className={`font-semibold ${!x.a.deptos.length ? "text-slate-400" : estouro ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
-                      {!x.a.deptos.length ? "sem agenda" : estouro ? `${estouro} depto(s) estouram` : "ok"}</dd></div>
+                      {!x.a.deptos.length ? "sem agenda" : estouro ? `${estouro} depto(s) acima` : "ok"}</dd></div>
                   <div className="flex justify-between gap-2"><dt className="text-slate-500">Ocupação</dt>
                     <dd className="font-mono font-semibold" style={{ color: corOcup(x.o?.pct ?? null) }}>{x.o ? fmtP(x.o.pct) : "…"}</dd></div>
                   <div className="flex justify-between gap-2"><dt className="text-slate-500">Transf. atrasadas</dt>
@@ -528,7 +528,7 @@ function SlideAgenda({ cd, a, la, dias }: { cd: number; a: AgendaCd; la: Leitura
               );
             })}
           </div>
-          {/* mapa de calor por departamento (do pior para o melhor) */}
+          {/* mapa de calor por departamento (do desvio para o melhor) */}
           <Cartao className="overflow-x-auto">
             <table className="w-full min-w-[560px] border-separate border-spacing-1 text-sm tabular-nums">
               <thead>
@@ -559,7 +559,7 @@ function SlideAgenda({ cd, a, la, dias }: { cd: number; a: AgendaCd; la: Leitura
                 ))}
               </tbody>
             </table>
-            <p className="mt-2 text-xs text-slate-500">Número grande: agendado. Embaixo: capacidade e desvio (capacidade − agendado; negativo = agendado acima da capacidade). Vermelho: acima da capacidade · amarelo: sobra até 10% da capacidade.</p>
+            {/* <p className="mt-2 text-xs text-slate-500">Número grande: agendado. Embaixo: capacidade e desvio (capacidade − agendado; negativo = agendado acima da capacidade). Vermelho: acima da capacidade · amarelo: sobra até 10% da capacidade.</p> */}
           </Cartao>
         </div>
       )}
@@ -644,11 +644,11 @@ function SlideOcupacao({ cd, o, sub, itens, onSub }: {
                   </tbody>
                 </table>
               )}
-              {itens?.itens.length ? (
+              {/* {itens?.itens.length ? (
                 <p className="mt-2 text-xs text-slate-500">
                   {fmt(itens.totalPallets)} pallets em {fmt(itens.totalItens)} itens na subcategoria · destaque: cobertura acima de {COBERTURA_ALTA} dias · "—" = sem cobertura no arquivo.
                 </p>
-              ) : null}
+              ) : null} */}
             </Cartao>
           </div>
         </div>
@@ -711,10 +711,10 @@ function SlideTransferencias({ cd, tr, erro, atualizadoEm }: {
                 </button>
               ))}
             </div>
-            <span className="text-xs text-slate-500">
+            {/* <span className="text-xs text-slate-500">
               {sentido === "receber" ? `CD ${cd} como destino` : `CD ${cd} como origem`} · cargas em aberto
               {atualizadoEm ? ` · base de ${atualizadoEm}` : ""}
-            </span>
+            </span> */}
             {(filtroStatus || filtroElo) && (
               <button type="button" onClick={() => { setFiltroStatus(null); setFiltroElo(null); }}
                 className="rounded-lg bg-slate-500/10 px-2.5 py-1 text-xs font-semibold hover:bg-slate-500/20 cursor-pointer">limpar filtro</button>
@@ -811,10 +811,10 @@ function SlideTransferencias({ cd, tr, erro, atualizadoEm }: {
                   </tfoot>
                 </table>
               </div>
-              <p className="text-xs text-slate-500">
+              {/* <p className="text-xs text-slate-500">
                 Colunas: dia de faturamento. Situação pelo prazo total e de produção de cada origem → destino (+1 dia para faturamento em
                 quinta ou sexta), como no Painel de Cargas Regionais. Clique no + para abrir os elos do CD; nos cartões, para filtrar.
-              </p>
+              </p> */}
             </>
           )}
         </div>
