@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
-  AlertTriangle, Boxes, CalendarClock, CheckCircle2, ChevronLeft, ChevronRight, Maximize2, Minimize2, PackageX, RefreshCw, Truck,
+  AlertTriangle, Boxes, CalendarClock, CheckCircle2, ChevronLeft, ChevronRight, Maximize2, Minimize2, PackageX, RefreshCw, TrendingUp, Truck,
 } from "lucide-react";
 import { apiFetch } from "../../services/api";
 import {
@@ -13,21 +13,27 @@ import { ELOS, NOME_ELO, STATUS, cargasDoCd, diasDeFaturamento, indiceElo, isoDo
 
 // ---------------------------------------------------------------------------
 // Reunião S&OE em modo apresentação (é a página): capa com os pontos de atenção do dia e, por CD, três slides na ordem:
-// 1) backlog, 2) agendas previstas, 3) ocupação, 4) transferências (a receber e a expedir, do Painel de Cargas Regionais). Cada slide abre com a leitura do dado (o "porquê olhar"), destaca o
+// 1) backlog, 2) agendas previstas, 3) ocupação, 4) projeção de estoque (só CD 1965, S&OP do mês por categoria),
+// 5) transferências (a receber e a expedir, do Painel de Cargas Regionais). Cada slide abre com a leitura do dado (o "porquê olhar"), destaca o
 // que está fora do normal e, opcionalmente, pula o que não tem ponto a discutir. Mesmos números da página (dados.ts).
 // ---------------------------------------------------------------------------
 
-type Etapa = "backlog" | "agenda" | "ocup" | "transf";
+type Etapa = "backlog" | "agenda" | "ocup" | "proj" | "transf";
 interface Slide { chave: string; cd?: number; etapa?: Etapa }
 const ETAPAS: { v: Etapa; t: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { v: "backlog", t: "Backlog", icon: PackageX },
   { v: "agenda", t: "Agendas previstas", icon: CalendarClock },
   { v: "ocup", t: "Ocupação", icon: Boxes },
+  { v: "proj", t: "Projeção de estoque", icon: TrendingUp },
   { v: "transf", t: "Transferências", icon: Truck },
 ];
 const LIMITE_ATENCAO = 80, LIMITE_CRITICO = 90;
 const COBERTURA_ALTA = 180;
 const diaSemana = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "");
+// projeção de estoque S&OP: só o CD 1965; limites iguais aos do backend (sop.limite-atencao / sop.limite-critico)
+const CD_PROJECAO = 1965;
+const PROJ_ATENCAO = 90, PROJ_CRITICO = 95;
+const corProj = (p: number | null | undefined) => (p == null ? "#94a3b8" : p >= PROJ_CRITICO ? "#e11d48" : p >= PROJ_ATENCAO ? "#f59e0b" : "#10b981");
 const corOcup = (p: number | null) => (p == null ? "#94a3b8" : p >= LIMITE_CRITICO ? "#e11d48" : p >= LIMITE_ATENCAO ? "#f59e0b" : "#10b981");
 
 // ------------------------------------------------------------------ leituras (o resumo de cada slide)
@@ -54,8 +60,8 @@ function fornecedoresDoBacklog(b: BacklogCd) {
 }
 
 /** Pontos de atenção de um CD, do mais grave para o menos (para a capa). */
-function pontos(cd: number, b: BacklogCd, la: LeituraAgenda, o: OcupacaoCd | null, tr?: Record<Sentido, Carga[]>) {
-  const ps: { peso: number; texto: string; etapa: Etapa }[] = [];
+function pontos(cd: number, b: BacklogCd, la: LeituraAgenda, o: OcupacaoCd | null, tr?: Record<Sentido, Carga[]>, p?: ProjecaoCd | null) {
+  const ps: { peso: number; texto: string; etapa: Etapa; cat?: string }[] = [];
   la.deptos.filter((d) => d.negativos > 0).slice(0, 2).forEach((d) =>
     ps.push({ peso: 100 + Math.abs(d.desvio ?? 0), texto: `CD ${cd} · agenda de ${titulo(d.nome)} estoura em ${d.negativos} dia(s) (desvio ${fmt(d.desvio)} em ${ddmm(d.diadesvio!)})`, etapa: "agenda" }));
   if (b.total > 0) ps.push({ peso: 50 + b.total, texto: `CD ${cd} · ${b.total} senha(s) em backlog${b.cats[0] ? `, ${b.cats[0].cat} concentra ${b.cats[0].total}` : ""}`, etapa: "backlog" });
@@ -65,10 +71,40 @@ function pontos(cd: number, b: BacklogCd, la: LeituraAgenda, o: OcupacaoCd | nul
     const atrasadas = tr?.[sentido].filter((c) => c.status === "red").length || 0;
     if (atrasadas) ps.push({ peso: 60 + atrasadas * 5, texto: `CD ${cd} · ${atrasadas} transferência(s) atrasada(s) a ${sentido}`, etapa: "transf" });
   });
+  p?.categorias.filter((c) => c.codigo !== "TODAS" && c.primeiroCritico).slice(0, 2).forEach((c) =>
+    ps.push({ peso: 70 + (pct100(c.resumo.picoProjetado?.percentual) ?? 0), texto: `CD ${cd} · projeção: ${leituraProjecao(c)}`, etapa: "proj", cat: c.codigo }));
   return ps;
 }
 
-interface DadosCd { b: BacklogCd; a: AgendaCd; la: LeituraAgenda; o: OcupacaoCd | null; tr: Record<Sentido, Carga[]> }
+// ------------------------------------------------------------------ projeção de estoque (S&OP, /api/sop/projecao)
+
+interface ProjResumo {
+  capacidade: number | null; ocupacaoAtual: number | null; dataOcupacaoAtual: string | null; percentualAtual: number | null;
+  ocupacaoFinal: number | null; dataFinal: string | null; percentualFinal: number | null;
+  picoProjetado: { data: string; ocupacao: number | null; percentual: number | null } | null;
+  diasProjetados: number; diasAtencao: number; diasCriticos: number;
+}
+interface ProjDia {
+  data: string; tipo: "REALIZADO" | "PROJETADO" | "SEM_DADOS"; capacidade: number | null; ocupacao: number | null;
+  percentual: number | null; percentualReal: number | null; percentualProjetado: number | null;
+  palletsIn: number | null; palletsOut: number | null;
+}
+/** Uma categoria da projeção (TODAS = total do CD), com os percentuais já em % (0 a 100). */
+interface ProjCategoria { codigo: string; nome: string; resumo: ProjResumo; dias: ProjDia[] | null; primeiroCritico: string | null }
+interface ProjecaoCd { categorias: ProjCategoria[]; erro: string | null }
+
+const pct100 = (v: number | null | undefined) => (v == null ? null : v * 100);
+
+/** Leitura da categoria para o slide e a capa: como fecha o mês e desde quando fica crítica. */
+function leituraProjecao(c: ProjCategoria) {
+  const fim = pct100(c.resumo.percentualFinal), pico = pct100(c.resumo.picoProjetado?.percentual);
+  const nome = c.codigo === "TODAS" ? "O CD" : c.nome;
+  if (c.primeiroCritico) return `${nome} entra em nível crítico em ${ddmm(c.primeiroCritico)} e fecha o mês em ${fmtP(fim)} (pico de ${fmtP(pico)} em ${ddmm(c.resumo.picoProjetado!.data)})`;
+  if ((pico ?? 0) >= PROJ_ATENCAO) return `${nome} chega a ${fmtP(pico)} em ${ddmm(c.resumo.picoProjetado!.data)} e fecha o mês em ${fmtP(fim)}`;
+  return `${nome} fecha o mês em ${fmtP(fim)}, sem dia acima de ${PROJ_ATENCAO}%`;
+}
+
+interface DadosCd { b: BacklogCd; a: AgendaCd; la: LeituraAgenda; o: OcupacaoCd | null; tr: Record<Sentido, Carga[]>; p?: ProjecaoCd | null }
 
 // ------------------------------------------------------------------ componente
 
@@ -104,6 +140,8 @@ export default function Apresentacao({
       return true;
     }
   });
+  const [projecao, setProjecao] = useState<ProjecaoCd | null>(null);
+  const [catProj, setCatProj] = useState("TODAS");
   const [atual, setAtual] = useState<string>("capa");
   const [direcao, setDirecao] = useState(1);
   const [telaCheia, setTelaCheia] = useState(!!document.fullscreenElement);
@@ -125,6 +163,46 @@ export default function Apresentacao({
     };
   }, [cds, hoje]);
 
+  // projeção de estoque do CD 1965 (mês corrente inteiro, padrão da API): resumo por categoria + dias de cada uma
+  const temProjecao = cds.includes(CD_PROJECAO);
+  useEffect(() => {
+    if (!temProjecao) return;
+    let vivo = true;
+    (async () => {
+      try {
+        const r = await apiFetch("/api/sop/projecao/resumo");
+        if (!r.ok) throw new Error(String(r.status));
+        const resumos: { categoria: string; nomeCategoria: string; resumo: ProjResumo }[] = await r.json();
+        // total do CD primeiro, depois as categorias da pior para a melhor no fim do mês
+        resumos.sort((a, b) => (a.categoria === "TODAS" ? -1 : b.categoria === "TODAS" ? 1 : (b.resumo.picoProjetado?.percentual ?? 0) - (a.resumo.picoProjetado?.percentual ?? 0)));
+        const base = resumos.map((x): ProjCategoria => ({
+          codigo: x.categoria, nome: x.categoria === "TODAS" ? "Total do CD" : x.nomeCategoria, resumo: x.resumo, dias: null, primeiroCritico: null,
+        }));
+        if (vivo) setProjecao({ categorias: base, erro: null });
+        const dias = await Promise.all(base.map(async (c) => {
+          try {
+            const rr = await apiFetch(`/api/sop/projecao?categoria=${encodeURIComponent(c.codigo)}`);
+            return rr.ok ? ((await rr.json()).dias as ProjDia[]) : [];
+          } catch {
+            return [];
+          }
+        }));
+        if (vivo) setProjecao({
+          erro: null,
+          categorias: base.map((c, i) => ({
+            ...c, dias: dias[i],
+            primeiroCritico: dias[i].find((d) => d.tipo === "PROJETADO" && (pct100(d.percentual) ?? 0) >= PROJ_CRITICO)?.data ?? null,
+          })),
+        });
+      } catch (e: any) {
+        if (vivo) setProjecao({ categorias: [], erro: `Não consegui carregar a projeção de estoque (${e.message}).` });
+      }
+    })();
+    return () => {
+      vivo = false;
+    };
+  }, [temProjecao, hoje]);
+
   const porCd = useMemo(() => {
     const m: Record<number, DadosCd> = {};
     cds.forEach((cd) => {
@@ -132,10 +210,11 @@ export default function Apresentacao({
       m[cd] = {
         b: montarBacklog(backlog, cd, pauta), a, la: lerAgenda(a, dias), o: montarOcupacao(ocupacao[cd], cd, pauta),
         tr: { receber: cargasDoCd(cargas, cd, "receber"), expedir: cargasDoCd(cargas, cd, "expedir") },
+        p: cd === CD_PROJECAO ? projecao : undefined,
       };
     });
     return m;
-  }, [cds, agendas, backlog, pauta, dias, ocupacao, cargas]);
+  }, [cds, agendas, backlog, pauta, dias, ocupacao, cargas, projecao]);
 
   const pedidos = useRef(new Set<string>());
   const carregarItens = useCallback(async (cd: number, sub: string) => {
@@ -171,9 +250,11 @@ export default function Apresentacao({
         backlog: d.b.total > 0,
         agenda: d.a.deptos.length > 0,
         ocup: d.o == null || d.o.subs.length > 0, // ainda carregando: mantém
+        proj: cd === CD_PROJECAO,
         transf: d.tr.receber.length + d.tr.expedir.length > 0,
       };
-      const etapas = ETAPAS.map((e) => e.v).filter((e) => !pular || tem[e]);
+      // a projeção só existe no 1965 (mesmo sem "pular")
+      const etapas = ETAPAS.map((e) => e.v).filter((e) => (e === "proj" ? tem.proj : !pular || tem[e]));
       etapas.forEach((e) => lista.push({ chave: `${cd}-${e}`, cd, etapa: e }));
     });
     return lista;
@@ -283,7 +364,8 @@ export default function Apresentacao({
             transition={{ duration: 0.22, ease: "easeOut" }}
             className="mx-auto w-full max-w-[1600px] px-4 py-5 sm:px-8 sm:py-7">
             {slide?.chave === "capa" && (
-              <Capa pauta={pauta} cds={cds} porCd={porCd} onIr={(cd, e) => {
+              <Capa pauta={pauta} cds={cds} porCd={porCd} onIr={(cd, e, cat) => {
+                if (cat) setCatProj(cat);
                 const s = slides.find((x) => x.cd === cd && (!e || x.etapa === e)) || slides.find((x) => x.cd === cd);
                 if (s) ir(slides.indexOf(s));
               }} />
@@ -301,6 +383,7 @@ export default function Apresentacao({
                   }} />
               );
             })()}
+            {d && slide?.etapa === "proj" && <SlideProjecao cd={slide.cd!} p={d.p ?? null} cat={catProj} onCat={setCatProj} />}
             {d && slide?.etapa === "transf" && (
               <SlideTransferencias key={slide.cd} cd={slide.cd!} tr={d.tr} erro={erroCargas} atualizadoEm={cargasAtualizadasEm} />
             )}
@@ -373,9 +456,9 @@ const Numero = ({ valor, rotulo, cor }: { valor: string; rotulo: string; cor?: s
 
 function Capa({ pauta, cds, porCd, onIr }: {
   pauta: Pauta; cds: number[]; porCd: Record<number, DadosCd>;
-  onIr: (cd: number, etapa?: Etapa) => void;
+  onIr: (cd: number, etapa?: Etapa, cat?: string) => void;
 }) {
-  const atencao = cds.flatMap((cd) => (porCd[cd] ? pontos(cd, porCd[cd].b, porCd[cd].la, porCd[cd].o, porCd[cd].tr).map((p) => ({ ...p, cd })) : []))
+  const atencao = cds.flatMap((cd) => (porCd[cd] ? pontos(cd, porCd[cd].b, porCd[cd].la, porCd[cd].o, porCd[cd].tr, porCd[cd].p).map((p) => ({ ...p, cd })) : []))
     .sort((a, b) => b.peso - a.peso);
   const totalBacklog = cds.reduce((s, cd) => s + (porCd[cd]?.b.total || 0), 0);
   return (
@@ -394,7 +477,7 @@ function Capa({ pauta, cds, porCd, onIr }: {
             <ol className="space-y-1.5">
               {atencao.slice(0, 8).map((p, i) => (
                 <li key={i}>
-                  <button type="button" onClick={() => onIr(p.cd, p.etapa)}
+                  <button type="button" onClick={() => onIr(p.cd, p.etapa, p.cat)}
                     className="flex w-full items-start gap-3 rounded-lg px-2 py-1.5 text-left hover:bg-slate-500/10 cursor-pointer">
                     <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-rose-500/15 font-mono text-[13px] font-bold text-rose-600 dark:text-rose-400">{i + 1}</span>
                     <span className="text-[17px] leading-snug">{p.texto}</span>
@@ -423,6 +506,14 @@ function Capa({ pauta, cds, porCd, onIr }: {
                       {!x.a.deptos.length ? "sem agenda" : estouro ? `${estouro} depto(s) acima` : "ok"}</dd></div>
                   <div className="flex justify-between gap-2"><dt className="text-slate-500">Ocupação</dt>
                     <dd className="font-mono font-semibold" style={{ color: corOcup(x.o?.pct ?? null) }}>{x.o ? fmtP(x.o.pct) : "…"}</dd></div>
+                  {x.p?.categorias.length ? (() => {
+                    const tot = x.p.categorias.find((c) => c.codigo === "TODAS");
+                    const fim = pct100(tot?.resumo.percentualFinal);
+                    return (
+                      <div className="flex justify-between gap-2"><dt className="text-slate-500">Projeção fim do mês</dt>
+                        <dd className="font-mono font-semibold" style={{ color: corProj(fim) }}>{fmtP(fim)}</dd></div>
+                    );
+                  })() : null}
                   <div className="flex justify-between gap-2"><dt className="text-slate-500">Transf. atrasadas</dt>
                     {(() => {
                       const at = [...x.tr.receber, ...x.tr.expedir].filter((c) => c.status === "red").length;
@@ -660,7 +751,176 @@ function SlideOcupacao({ cd, o, sub, itens, onSub }: {
   );
 }
 
-// ------------------------------------------------------------------ 4) transferências
+// ------------------------------------------------------------------ 4) projeção de estoque (CD 1965)
+
+function useLargura<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [w, setW] = useState(0);
+  useLayoutEffect(() => {
+    if (!ref.current) return;
+    const ro = new ResizeObserver(([e]) => setW(e.contentRect.width));
+    ro.observe(ref.current);
+    setW(ref.current.clientWidth);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, w] as const;
+}
+
+/**
+ * % de ocupação no mês: realizado (azul) até a última foto, projetado (laranja, tracejado) até o fim do mês e, nos dias
+ * realizados, o que estava projetado para eles (cinza). Linhas de atenção, crítico e 100% (capacidade).
+ */
+function GraficoProjecao({ dias, hoje }: { dias: ProjDia[]; hoje: string }) {
+  const [ref, W] = useLargura<HTMLDivElement>();
+  const H = 360, L = 46, R = 16, T = 22, B = 30;
+  const iw = Math.max(1, W - L - R), ih = H - T - B, n = dias.length;
+  const real = dias.map((d) => (d.tipo === "REALIZADO" ? pct100(d.percentualReal ?? d.percentual) : null));
+  const ultimoReal = real.reduce<number>((u, v, i) => (v != null ? i : u), -1);
+  const proj = dias.map((d, i) => (i === ultimoReal ? real[i] : d.tipo === "PROJETADO" ? pct100(d.percentual) : null));
+  const antes = dias.map((d) => (d.tipo === "REALIZADO" ? pct100(d.percentualProjetado) : null));
+  const todos = [...real, ...proj, ...antes].filter((v): v is number => v != null);
+  const lo = todos.length ? Math.max(0, Math.floor((Math.min(...todos) - 6) / 5) * 5) : 0;
+  const hi = todos.length ? Math.max(100, Math.ceil((Math.max(...todos) + 4) / 5) * 5) : 100;
+  const x = (i: number) => L + (iw * i) / Math.max(1, n - 1);
+  const y = (v: number) => T + ih - ((v - lo) / Math.max(1, hi - lo)) * ih;
+  const estreito = W < 640;
+  const passoRotulo = estreito ? 5 : W < 1100 ? 3 : 2;
+  const grades: number[] = [];
+  for (let v = lo; v <= hi; v += hi - lo > 40 ? 10 : 5) grades.push(v);
+  const iHoje = dias.findIndex((d) => d.data === hoje);
+  const pico = proj.reduce<number>((m, v, i) => (v != null && (m < 0 || v > (proj[m] ?? -1)) ? i : m), -1);
+  const linha = (vals: (number | null)[], cor: string, tracejado?: string, largura = 2.6) => {
+    const pts = vals.map((v, i) => (v == null ? null : `${x(i)},${y(v)}`)).filter(Boolean);
+    return <polyline points={pts.join(" ")} fill="none" stroke={cor} strokeWidth={largura} strokeDasharray={tracejado} strokeLinejoin="round" />;
+  };
+  const rotulo = (i: number, v: number | null, cor: string, acima = true) =>
+    v == null ? null : (
+      <text key={`r${cor}${i}`} x={x(i)} y={y(v) + (acima ? -9 : 17)} textAnchor="middle" fontSize={12} fontWeight={700} fill={cor} className="font-mono">{Math.round(v)}%</text>
+    );
+  return (
+    <div ref={ref} className="relative h-[360px] w-full text-slate-500 dark:text-slate-400">
+      {W > 0 && (
+        <svg width={W} height={H} className="absolute inset-0">
+          {grades.map((v) => (
+            <g key={v}>
+              <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="currentColor" opacity={0.13} />
+              <text x={L - 7} y={y(v) + 4} textAnchor="end" fontSize={12} fill="currentColor" className="font-mono">{v}%</text>
+            </g>
+          ))}
+          {[[PROJ_ATENCAO, "#f59e0b", `atenção ${PROJ_ATENCAO}%`], [PROJ_CRITICO, "#e11d48", `crítico ${PROJ_CRITICO}%`], [100, "currentColor", "100%"]].map(([v, cor, t]) =>
+            (v as number) >= lo && (v as number) <= hi ? (
+              <g key={t as string}>
+                <line x1={L} x2={W - R} y1={y(v as number)} y2={y(v as number)} stroke={cor as string} strokeDasharray="6 4" opacity={0.7} />
+                <text x={W - R} y={y(v as number) - 5} textAnchor="end" fontSize={11.5} fill={cor as string}>{t}</text>
+              </g>
+            ) : null)}
+          {iHoje >= 0 && (
+            <g>
+              <rect x={x(iHoje)} y={T} width={Math.max(0, W - R - x(iHoje))} height={ih} fill="currentColor" opacity={0.05} />
+              <text x={x(iHoje) + 5} y={T + 12} fontSize={11} fill="currentColor" className="font-mono">HOJE →</text>
+            </g>
+          )}
+          {linha(antes, "#94a3b8", "3 4", 1.8)}
+          {linha(proj, "#f59e0b", "7 5")}
+          {linha(real, "#2563eb")}
+          {proj.map((v, i) => v != null && i !== ultimoReal && (
+            <circle key={`p${i}`} cx={x(i)} cy={y(v)} r={3.6} fill={corProj(v)}><title>{`${ddmm(dias[i].data)} · projetado ${fmtP(v)}`}</title></circle>
+          ))}
+          {real.map((v, i) => v != null && (
+            <circle key={`r${i}`} cx={x(i)} cy={y(v)} r={3.8} fill="#2563eb"><title>{`${ddmm(dias[i].data)} · realizado ${fmtP(v)}${antes[i] != null ? ` (projetado antes: ${fmtP(antes[i])})` : ""}`}</title></circle>
+          ))}
+          {real.map((v, i) => (i === ultimoReal || (!estreito && i % passoRotulo === 0)) && rotulo(i, v, "#2563eb", (v ?? 0) >= (antes[i] ?? -1)))}
+          {proj.map((v, i) => i !== ultimoReal && (i === n - 1 || i === pico || i % passoRotulo === 0) && rotulo(i, v, corProj(v) === "#10b981" ? "#d97706" : corProj(v)))}
+          {dias.map((d, i) => (i % (estreito ? 3 : 1) === 0 || i === n - 1) && (
+            <text key={d.data} x={x(i)} y={H - 9} textAnchor="middle" fontSize={11.5} fill="currentColor" fontWeight={i === iHoje ? 700 : 400} className="font-mono">
+              {d.data.slice(8, 10)}
+            </text>
+          ))}
+        </svg>
+      )}
+    </div>
+  );
+}
+
+function SlideProjecao({ cd, p, cat, onCat }: { cd: number; p: ProjecaoCd | null; cat: string; onCat: (c: string) => void }) {
+  if (!p) return <><Titulo etapa="proj" cd={cd} /><Vazio>Carregando a projeção de estoque…</Vazio></>;
+  if (p.erro) return <><Titulo etapa="proj" cd={cd} /><Vazio>{p.erro}</Vazio></>;
+  if (!p.categorias.length) return <><Titulo etapa="proj" cd={cd} /><Vazio>Sem projeção de estoque para este mês.</Vazio></>;
+  const sel = p.categorias.find((c) => c.codigo === cat) ?? p.categorias[0];
+  const r = sel.resumo;
+  const atual = pct100(r.percentualAtual), fim = pct100(r.percentualFinal), pico = pct100(r.picoProjetado?.percentual);
+  const dataFinal = r.dataFinal ?? sel.dias?.[sel.dias.length - 1]?.data ?? null;
+  const hoje = r.dataOcupacaoAtual ?? "";
+  const mes = dataFinal ? new Date(`${dataFinal}T12:00:00`).toLocaleDateString("pt-BR", { month: "long", year: "numeric" }) : "";
+  return (
+    <>
+      <Titulo etapa="proj" cd={cd} />
+      <p className="-mt-3 mb-5 text-[17px] text-slate-600 dark:text-slate-300">
+        {leituraProjecao(sel)}. <span className="text-slate-400">Projeção S&OP de {mes}.</span>
+      </p>
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,0.85fr)_minmax(0,2.15fr)]">
+        <div className="flex flex-col gap-2" role="tablist" aria-label="Categoria">
+          {p.categorias.map((c) => {
+            const a = pct100(c.resumo.percentualAtual), f = pct100(c.resumo.percentualFinal), pk = pct100(c.resumo.picoProjetado?.percentual);
+            const on = c.codigo === sel.codigo;
+            return (
+              <button key={c.codigo} type="button" role="tab" aria-selected={on} onClick={() => onCat(c.codigo)}
+                className={`rounded-2xl border bg-white px-4 py-3 text-left shadow-sm transition-colors dark:bg-slate-900 cursor-pointer ${on ? "border-blue-500 ring-2 ring-blue-500/30" : "border-slate-500/10 hover:border-slate-500/30"}`}>
+                <div className={`font-semibold leading-snug ${c.codigo === "TODAS" ? "uppercase tracking-wide text-sm" : "text-[17px]"}`}>{c.nome}</div>
+                <div className="mt-1 grid grid-cols-2 gap-2">
+                  <div>
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">hoje</div>
+                    <div className="font-mono text-base font-semibold" style={{ color: corProj(a) }}>{fmtP(a)}</div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">fim do mês</div>
+                    <div className="font-mono text-lg font-bold" style={{ color: corProj(f) }}>{fmtP(f)}</div>
+                  </div>
+                </div>
+                <div className="relative mt-2 h-2 overflow-hidden rounded-full bg-slate-500/15">
+                  <div className="absolute inset-y-0 left-0 rounded-full opacity-40" style={{ width: `${Math.min(100, pk ?? 0)}%`, background: corProj(pk) }} />
+                  <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${Math.min(100, f ?? 0)}%`, background: corProj(f) }} />
+                </div>
+                <p className="mt-1.5 text-[13px] text-slate-500 dark:text-slate-400">
+                  pico {fmtP(pk)}{c.resumo.picoProjetado ? ` em ${ddmm(c.resumo.picoProjetado.data)}` : ""}
+                  {c.resumo.diasCriticos > 0 && <> · <b className="text-rose-600 dark:text-rose-400">{c.resumo.diasCriticos} dia(s) crítico(s)</b></>}
+                  {c.resumo.diasAtencao > 0 && <> · <b className="text-amber-600 dark:text-amber-400">{c.resumo.diasAtencao} em atenção</b></>}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex flex-col gap-5">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <Cartao className="!p-4"><Numero valor={fmtP(atual)} rotulo={`ocupação hoje${r.dataOcupacaoAtual ? ` · ${ddmm(r.dataOcupacaoAtual)}` : ""}`} cor={corProj(atual)} /></Cartao>
+            <Cartao className="!p-4"><Numero valor={fmtP(fim)} rotulo={`fim do mês${dataFinal ? ` · ${ddmm(dataFinal)}` : ""}`} cor={corProj(fim)} /></Cartao>
+            <Cartao className="!p-4"><Numero valor={fmtP(pico)} rotulo={`pico projetado${r.picoProjetado ? ` · ${ddmm(r.picoProjetado.data)}` : ""}`} cor={corProj(pico)} /></Cartao>
+            <Cartao className="!p-4"><Numero valor={fmt(r.ocupacaoFinal)} rotulo={`pallets no fim do mês · capacidade ${fmt(r.capacidade)}`} /></Cartao>
+          </div>
+          <Cartao>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">% de ocupação no mês · {sel.nome}</p>
+              <div className="flex flex-wrap gap-4 text-xs text-slate-500">
+                <span className="flex items-center gap-1.5"><i className="inline-block h-0.5 w-5 rounded bg-blue-600" />Realizado</span>
+                <span className="flex items-center gap-1.5"><i className="inline-block h-0.5 w-5 rounded border-t-2 border-dashed border-amber-500" />Projetado</span>
+                <span className="flex items-center gap-1.5"><i className="inline-block h-0.5 w-5 rounded border-t-2 border-dotted border-slate-400" />Projetado antes (dias realizados)</span>
+              </div>
+            </div>
+            {sel.dias == null ? (
+              <p className="py-16 text-center text-slate-500">Carregando os dias…</p>
+            ) : !sel.dias.length ? (
+              <p className="py-16 text-center text-slate-500">Sem dias projetados para esta categoria.</p>
+            ) : (
+              <GraficoProjecao dias={sel.dias} hoje={hoje} />
+            )}
+          </Cartao>
+        </div>
+      </div>
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ 5) transferências
 
 /**
  * Cargas em aberto do CD: a receber (ele é o destino) ou a expedir (ele é a origem), do Painel de Cargas Regionais.
