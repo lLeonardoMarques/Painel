@@ -29,10 +29,10 @@ export const areaExterna = (cd: number, sub: string) => cd !== 7801 && /7801/.te
 
 /**
  * CD que entra inteiro numa pauta (todas as categorias: PGC, perecíveis e FLV) e por isso sai das outras pautas.
- * O 1965 é discutido completo na pauta PGC (inclui Peixaria, para a agenda bater com o total do CD) e o 1942 na pauta
- * Perecíveis (inclui PAS).
+ * Na pauta PGC, o 1965 (inclui Peixaria, para a agenda bater com o total do CD) e o 1953 entram completos; na pauta
+ * Perecíveis, o 1942 (inclui PAS).
  */
-const CD_COMPLETO: Record<Pauta, number[]> = { PGC: [1965], PER: [1942] };
+const CD_COMPLETO: Record<Pauta, number[]> = { PGC: [1965, 1953], PER: [1942] };
 const completoEm = (cd: number): Pauta | null =>
   (Object.keys(CD_COMPLETO) as Pauta[]).find((p) => CD_COMPLETO[p].includes(cd)) ?? null;
 /** O dado (de uma categoria da pauta "daPauta") entra no CD nesta pauta? */

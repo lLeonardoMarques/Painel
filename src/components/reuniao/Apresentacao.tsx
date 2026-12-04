@@ -229,7 +229,7 @@ export default function Apresentacao({
       {/* barra superior */}
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-slate-500/10 bg-white/80 px-4 py-2.5 backdrop-blur dark:bg-slate-900/80 sm:px-6">
         <div className="min-w-0">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">Reunião S&OE · {NOME_PAUTA[pauta]}</p>
+          <p className="text-[12px] font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">Reunião S&OE · {NOME_PAUTA[pauta]}</p>
           <p className="truncate text-sm font-semibold capitalize">{dataLonga}</p>
         </div>
         {slide?.cd != null && (
@@ -273,7 +273,9 @@ export default function Apresentacao({
 
       {erro && <div className="bg-rose-500/10 px-6 py-2 text-sm text-rose-700 dark:text-rose-300">{erro}</div>}
       {/* slide */}
-      <main className="relative flex-1 overflow-y-auto overflow-x-hidden">
+      {/* fonte maior nos slides (para a sala): os tamanhos do Tailwind 4 vêm destas variáveis */}
+      <main className="relative flex-1 overflow-y-auto overflow-x-hidden"
+        style={{ ["--text-xs" as any]: "0.85rem", ["--text-sm" as any]: "1rem", ["--text-base" as any]: "1.125rem", ["--text-lg" as any]: "1.3rem", ["--text-xl" as any]: "1.45rem" }}>
         {carregando && !cds.length && <p className="px-8 py-10 text-slate-500">Carregando agendas e backlog…</p>}
         <AnimatePresence mode="wait" custom={direcao}>
           <motion.div key={slide?.chave}
@@ -321,7 +323,7 @@ export default function Apresentacao({
               const on = slide?.cd === cd;
               return (
                 <button key={cd} type="button" onClick={() => ir(slides.findIndex((s) => s.cd === cd))}
-                  className={`shrink-0 rounded-md px-2 py-1 font-mono text-[11px] font-semibold cursor-pointer ${on ? "bg-blue-600 text-white" : "text-slate-500 hover:bg-slate-500/10"}`}>
+                  className={`shrink-0 rounded-md px-2 py-1 font-mono text-[13px] font-semibold cursor-pointer ${on ? "bg-blue-600 text-white" : "text-slate-500 hover:bg-slate-500/10"}`}>
                   {cd}
                 </button>
               );
@@ -394,8 +396,8 @@ function Capa({ pauta, cds, porCd, onIr }: {
                 <li key={i}>
                   <button type="button" onClick={() => onIr(p.cd, p.etapa)}
                     className="flex w-full items-start gap-3 rounded-lg px-2 py-1.5 text-left hover:bg-slate-500/10 cursor-pointer">
-                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-rose-500/15 font-mono text-[11px] font-bold text-rose-600 dark:text-rose-400">{i + 1}</span>
-                    <span className="text-[15px] leading-snug">{p.texto}</span>
+                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-rose-500/15 font-mono text-[13px] font-bold text-rose-600 dark:text-rose-400">{i + 1}</span>
+                    <span className="text-[17px] leading-snug">{p.texto}</span>
                   </button>
                 </li>
               ))}
@@ -469,13 +471,13 @@ function SlideBacklog({ cd, b }: { cd: number; b: BacklogCd }) {
               {b.cats.map((c) => (
                 <div key={c.cat}>
                   <div className="flex items-baseline justify-between gap-3">
-                    <span className="text-[15px] font-semibold">{c.cat}</span>
+                    <span className="text-[17px] font-semibold">{c.cat}</span>
                     <span className="font-mono text-lg font-semibold">{c.total}</span>
                   </div>
                   <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-slate-500/15">
                     <div className="h-full rounded-full bg-rose-500" style={{ width: `${(c.total / max) * 100}%` }} />
                   </div>
-                  <p className="mt-1 text-[13px] text-slate-500 dark:text-slate-400">
+                  <p className="mt-1 text-[15px] text-slate-500 dark:text-slate-400">
                     {c.ls.slice(0, 4).map((l) => `${l.fornecedor} (${l.qtd})`).join(" · ")}{c.ls.length > 4 ? ` · +${c.ls.length - 4}` : ""}
                   </p>
                 </div>
@@ -533,7 +535,7 @@ function SlideAgenda({ cd, a, la, dias }: { cd: number; a: AgendaCd; la: Leitura
             <table className="w-full min-w-[560px] border-separate border-spacing-1 text-sm tabular-nums">
               <thead>
                 <tr className="text-xs uppercase tracking-wide text-slate-500">
-                  <th className="px-2 py-1 text-left font-semibold">Departamento · agendado (capacidade · desvio)</th>
+                  <th className="px-2 py-1 text-left font-semibold">Departamento · agendado, capacidade e desvio</th>
                   {dias.map((dia) => <th key={dia} className="px-2 py-1 text-center font-semibold">{ddmm(dia)}</th>)}
                 </tr>
               </thead>
@@ -548,9 +550,10 @@ function SlideAgenda({ cd, a, la, dias }: { cd: number; a: AgendaCd; la: Leitura
                           className={`rounded-lg px-2 py-1.5 text-center font-mono font-semibold ${cel(disp, cap)}`}>
                           <span className="block text-lg leading-tight">{real == null ? "—" : fmt(real)}</span>
                           {(cap != null || disp != null) && (
-                            <span className="mt-0.5 block text-[11px] font-medium leading-tight opacity-90">
-                              cap {fmt(cap)} · {desvio(disp)}
-                            </span>
+                            <>
+                              <span className="mt-1 block text-[13px] font-medium leading-tight opacity-85">cap {fmt(cap)}</span>
+                              <span className="block text-[13px] font-bold leading-tight">desvio {desvio(disp)}</span>
+                            </>
                           )}
                         </td>
                       );
@@ -600,7 +603,7 @@ function SlideOcupacao({ cd, o, sub, itens, onSub }: {
                       <div className="absolute inset-y-0 w-px bg-rose-500/70" style={{ left: `${LIMITE_CRITICO}%` }} />
                     </div>
                     <span className="w-24 text-right font-mono text-sm font-semibold" style={{ color: corOcup(s.pct) }}>
-                      {fmtP(s.pct)} <span className="block text-[10px] font-normal text-slate-500">{fmt(s.lv)} livres</span>
+                      {fmtP(s.pct)} <span className="block text-[12px] font-normal text-slate-500">{fmt(s.lv)} livres</span>
                     </span>
                   </button>
                 ))}
@@ -688,7 +691,7 @@ function SlideTransferencias({ cd, tr, erro, atualizadoEm }: {
       {cols.map((st) => dias.map((d) => {
         const n = conta(cs, st.v, d);
         return (
-          <td key={`${st.v}${d}`} className="px-1 py-1.5 text-center font-mono text-[13px] font-semibold" style={{ color: n ? st.cor : undefined }}>
+          <td key={`${st.v}${d}`} className="px-1 py-1.5 text-center font-mono text-[15px] font-semibold" style={{ color: n ? st.cor : undefined }}>
             {n || ""}
           </td>
         );
@@ -778,7 +781,7 @@ function SlideTransferencias({ cd, tr, erro, atualizadoEm }: {
                       ))}
                       <th rowSpan={2} className="bg-blue-600 px-3 py-1.5 text-center text-xs font-bold uppercase text-white">Total</th>
                     </tr>
-                    <tr className="text-[11px] text-slate-500">
+                    <tr className="text-[13px] text-slate-500">
                       {cols.map((st) => dias.map((d) => <th key={`${st.v}${d}`} className="px-1 py-1 font-mono font-medium">{ddmmSerial(d)}</th>))}
                     </tr>
                   </thead>
@@ -789,7 +792,7 @@ function SlideTransferencias({ cd, tr, erro, atualizadoEm }: {
                       return (
                         <React.Fragment key={p}>
                           {linha(cs, (
-                            <th className="sticky left-0 z-10 bg-white px-3 py-1.5 text-left text-[13px] font-semibold dark:bg-slate-900">
+                            <th className="sticky left-0 z-10 bg-white px-3 py-1.5 text-left text-[15px] font-semibold dark:bg-slate-900">
                               <button type="button" onClick={() => alternar(p)} className="flex items-center gap-2 cursor-pointer" aria-expanded={aberto}>
                                 <span className="flex h-5 w-5 items-center justify-center rounded border border-blue-500/50 font-mono text-xs text-blue-600 dark:text-blue-400">{aberto ? "−" : "+"}</span>
                                 {p}
@@ -799,7 +802,7 @@ function SlideTransferencias({ cd, tr, erro, atualizadoEm }: {
                           {aberto && ELOS.map((e, i) => {
                             const ce = cs.filter((c) => c.elo === e);
                             return ce.length ? linha(ce, (
-                              <td className="sticky left-0 z-10 bg-white py-1 pl-10 pr-3 text-[12px] text-slate-500 dark:bg-slate-900">↳ {NOME_ELO[i]}</td>
+                              <td className="sticky left-0 z-10 bg-white py-1 pl-10 pr-3 text-[14px] text-slate-500 dark:bg-slate-900">↳ {NOME_ELO[i]}</td>
                             ), `e-${p}-${e}`) : null;
                           })}
                         </React.Fragment>
