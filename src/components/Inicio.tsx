@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { Capacidade, User } from "../types";
 import { CartaoCd, DetalheIndicador, type DadosCartao, type Indicador } from "./inicio/TorreCd";
+import { DetalheCorte } from "./inicio/DetalheCorte";
 
 // ---------------------------------------------------------------------------
 // Tela inicial: saudação, acesso rápido (telas mais usadas) e a torre de controle: um cartão por CD com a
@@ -89,6 +90,14 @@ interface ResumoCd {
   subCategoriasAcimaLimite?: any[];
 }
 
+interface IndicadorCorte {
+  cd: number;
+  caixas: number;
+  valor: number;
+  faturamento: number;
+  percentual: number | null;
+}
+
 interface Totem {
   cd: string;
   group: "SP" | "REG";
@@ -138,6 +147,7 @@ interface InicioProps {
 export default function Inicio({ user, onPageChange }: InicioProps) {
   const [capacidades, setCapacidades] = useState<Capacidade[]>([]);
   const [resumo, setResumo] = useState<ResumoCd[]>([]);
+  const [cortes, setCortes] = useState<IndicadorCorte[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [atualizadoEm, setAtualizadoEm] = useState<Date | null>(null);
   const [grupo, setGrupo] = useState<"SP" | "REG">(() => {
@@ -166,12 +176,14 @@ export default function Inicio({ user, onPageChange }: InicioProps) {
     const headers: Record<string, string> = { Accept: "application/json" };
     if (user?.token) headers.Authorization = `Bearer ${user.token}`;
     // cada fonte carrega e falha de forma independente
-    const [cap, res] = await Promise.allSettled([
+    const [cap, res, cor] = await Promise.allSettled([
       fetch("/api/capacidades", { headers, signal: AbortSignal.timeout(10000) }).then((r) => (r.ok ? r.json() : Promise.reject(r.status))),
       fetch("/api/resumo", { headers, signal: AbortSignal.timeout(10000) }).then((r) => (r.ok ? r.json() : Promise.reject(r.status))),
+      fetch("/api/cortes/indicadores", { headers, signal: AbortSignal.timeout(20000) }).then((r) => (r.ok ? r.json() : Promise.reject(r.status))),
     ]);
     if (cap.status === "fulfilled" && Array.isArray(cap.value)) setCapacidades(cap.value);
     if (res.status === "fulfilled" && Array.isArray(res.value)) setResumo(res.value);
+    if (cor.status === "fulfilled" && Array.isArray(cor.value?.cds)) setCortes(cor.value.cds);
     setAtualizadoEm(new Date());
     setCarregando(false);
   }, [user?.token]);
@@ -226,6 +238,10 @@ export default function Inicio({ user, onPageChange }: InicioProps) {
       ocupacao: t.ocupacao,
       livres: t.livres,
       categorias: doCd.length ? doCd.sort() : CATEGORIAS_POR_CD[t.cd] || [],
+      corte: (() => {
+        const c = cortes.find((x) => String(x.cd) === t.cd);
+        return c ? { percentual: c.percentual, caixas: c.caixas } : null;
+      })(),
     };
   };
 
@@ -368,7 +384,10 @@ export default function Inicio({ user, onPageChange }: InicioProps) {
         </section>
       </div>
 
-      {detalhe && (
+      {detalhe?.tipo === "corte" && (
+        <DetalheCorte cd={detalhe.cd} cidade={CIDADE_POR_CD[detalhe.cd] || ""} hojeIso={hoje} onClose={() => setDetalhe(null)} />
+      )}
+      {detalhe && detalhe.tipo !== "corte" && (
         <DetalheIndicador
           key={`${detalhe.cd}-${detalhe.tipo}`}
           tipo={detalhe.tipo}

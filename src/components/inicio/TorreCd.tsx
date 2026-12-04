@@ -3,16 +3,18 @@ import { motion } from "motion/react";
 import { ArrowRight, Boxes, Gauge, Package, PackageOpen, Scissors, Truck, Users, Warehouse, X } from "lucide-react";
 import { Capacidade } from "../../types";
 import { apiFetch } from "../../services/api";
+import { corCorte, fmtPctCorte } from "./DetalheCorte";
 
 // ---------------------------------------------------------------------------
 // Torre de controle da tela inicial: um cartão por CD com os números do dia; cada número abre o detalhamento
 // do mês corrente (dia a dia). Fontes: /api/capacidades (capacidade, realizado e remunerado por dia e categoria),
 // /api/resumo (ocupação de hoje), /api/ocupacao/historico (ocupação diária por subcategoria) e, no CD 1965,
 // /api/sop/projecao (projeção da ocupação até o fim do mês).
-// % Corte, HC planejado e % Nível de serviço ainda não têm fonte: aparecem como "em breve".
+// % Corte vem de /api/cortes/indicadores (detalhe em DetalheCorte.tsx). HC planejado e % Nível de serviço ainda
+// não têm fonte.
 // ---------------------------------------------------------------------------
 
-export type Indicador = "veic" | "frac" | "fech" | "occ";
+export type Indicador = "veic" | "frac" | "fech" | "occ" | "corte";
 type IconType = React.ComponentType<{ className?: string }>;
 
 const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
@@ -43,6 +45,8 @@ export interface DadosCartao {
   ocupacao: number | null;
   livres: number | null;
   categorias: string[];
+  /** % de corte do mês (fração) e caixas cortadas; null = CD sem cortes importados. */
+  corte: { percentual: number | null; caixas: number } | null;
 }
 
 function Metrica({ icon: Icon, label, children, onClick, borda = true }: { icon: IconType; label: string; children: React.ReactNode; onClick?: () => void; borda?: boolean }) {
@@ -129,6 +133,16 @@ export function CartaoCd({ d, index, carregando, onAbrir, onVerCapacidades }: {
                       className="block h-full rounded-full" style={{ background: corOcupacaoHex(d.ocupacao) }} />
                   </div>
                   {d.livres != null && <div className="text-xs text-slate-500 dark:text-slate-400">{fmtN(d.livres)} posições livres</div>}
+                </>
+              ) : (
+                <div className={`${valor} !text-slate-300 dark:!text-slate-600`}>—</div>
+              )}
+            </Metrica>
+            <Metrica icon={Scissors} label="% Corte no mês" onClick={d.corte ? () => onAbrir("corte") : undefined}>
+              {d.corte ? (
+                <>
+                  <div className={valor} style={{ color: corCorte(d.corte.percentual) }}>{fmtPctCorte(d.corte.percentual)}</div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400">{fmtN(d.corte.caixas)} caixas cortadas</div>
                 </>
               ) : (
                 <div className={`${valor} !text-slate-300 dark:!text-slate-600`}>—</div>
@@ -326,6 +340,7 @@ const TITULOS: Record<Indicador, string> = {
   frac: "Expedição — caixas fracionadas",
   fech: "Expedição — caixas fechadas",
   occ: "Ocupação",
+  corte: "Cortes",
 };
 
 interface OcupacaoDia {
