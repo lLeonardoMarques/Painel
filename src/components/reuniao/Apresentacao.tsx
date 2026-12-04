@@ -772,7 +772,7 @@ function useLargura<T extends HTMLElement>() {
  */
 function GraficoProjecao({ dias, hoje }: { dias: ProjDia[]; hoje: string }) {
   const [ref, W] = useLargura<HTMLDivElement>();
-  const H = 360, L = 46, R = 16, T = 22, B = 30;
+  const H = Math.round(Math.min(600, Math.max(420, window.innerHeight * 0.52))), L = 50, R = 18, T = 24, B = 32;
   const iw = Math.max(1, W - L - R), ih = H - T - B, n = dias.length;
   const real = dias.map((d) => (d.tipo === "REALIZADO" ? pct100(d.percentualReal ?? d.percentual) : null));
   const ultimoReal = real.reduce<number>((u, v, i) => (v != null ? i : u), -1);
@@ -798,7 +798,7 @@ function GraficoProjecao({ dias, hoje }: { dias: ProjDia[]; hoje: string }) {
       <text key={`r${cor}${i}`} x={x(i)} y={y(v) + (acima ? -9 : 17)} textAnchor="middle" fontSize={12} fontWeight={700} fill={cor} className="font-mono">{Math.round(v)}%</text>
     );
   return (
-    <div ref={ref} className="relative h-[360px] w-full text-slate-500 dark:text-slate-400">
+    <div ref={ref} className="relative w-full text-slate-500 dark:text-slate-400" style={{ height: H }}>
       {W > 0 && (
         <svg width={W} height={H} className="absolute inset-0">
           {grades.map((v) => (
@@ -858,63 +858,46 @@ function SlideProjecao({ cd, p, cat, onCat }: { cd: number; p: ProjecaoCd | null
       <p className="-mt-3 mb-5 text-[17px] text-slate-600 dark:text-slate-300">
         {leituraProjecao(sel)}. <span className="text-slate-400">Projeção S&OP de {mes}.</span>
       </p>
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,0.85fr)_minmax(0,2.15fr)]">
-        <div className="flex flex-col gap-2" role="tablist" aria-label="Categoria">
-          {p.categorias.map((c) => {
-            const a = pct100(c.resumo.percentualAtual), f = pct100(c.resumo.percentualFinal), pk = pct100(c.resumo.picoProjetado?.percentual);
-            const on = c.codigo === sel.codigo;
-            return (
-              <button key={c.codigo} type="button" role="tab" aria-selected={on} onClick={() => onCat(c.codigo)}
-                className={`rounded-2xl border bg-white px-4 py-3 text-left shadow-sm transition-colors dark:bg-slate-900 cursor-pointer ${on ? "border-blue-500 ring-2 ring-blue-500/30" : "border-slate-500/10 hover:border-slate-500/30"}`}>
-                <div className={`font-semibold leading-snug ${c.codigo === "TODAS" ? "uppercase tracking-wide text-sm" : "text-[17px]"}`}>{c.nome}</div>
-                <div className="mt-1 grid grid-cols-2 gap-2">
-                  <div>
-                    <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">hoje</div>
-                    <div className="font-mono text-base font-semibold" style={{ color: corProj(a) }}>{fmtP(a)}</div>
-                  </div>
-                  <div>
-                    <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">fim do mês</div>
-                    <div className="font-mono text-lg font-bold" style={{ color: corProj(f) }}>{fmtP(f)}</div>
-                  </div>
-                </div>
-                <div className="relative mt-2 h-2 overflow-hidden rounded-full bg-slate-500/15">
-                  <div className="absolute inset-y-0 left-0 rounded-full opacity-40" style={{ width: `${Math.min(100, pk ?? 0)}%`, background: corProj(pk) }} />
-                  <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${Math.min(100, f ?? 0)}%`, background: corProj(f) }} />
-                </div>
-                <p className="mt-1.5 text-[13px] text-slate-500 dark:text-slate-400">
-                  pico {fmtP(pk)}{c.resumo.picoProjetado ? ` em ${ddmm(c.resumo.picoProjetado.data)}` : ""}
-                  {c.resumo.diasCriticos > 0 && <> · <b className="text-rose-600 dark:text-rose-400">{c.resumo.diasCriticos} dia(s) crítico(s)</b></>}
-                  {c.resumo.diasAtencao > 0 && <> · <b className="text-amber-600 dark:text-amber-400">{c.resumo.diasAtencao} em atenção</b></>}
-                </p>
-              </button>
-            );
-          })}
-        </div>
-        <div className="flex flex-col gap-5">
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <Cartao className="!p-4"><Numero valor={fmtP(atual)} rotulo={`ocupação hoje${r.dataOcupacaoAtual ? ` · ${ddmm(r.dataOcupacaoAtual)}` : ""}`} cor={corProj(atual)} /></Cartao>
-            <Cartao className="!p-4"><Numero valor={fmtP(fim)} rotulo={`fim do mês${dataFinal ? ` · ${ddmm(dataFinal)}` : ""}`} cor={corProj(fim)} /></Cartao>
-            <Cartao className="!p-4"><Numero valor={fmtP(pico)} rotulo={`pico projetado${r.picoProjetado ? ` · ${ddmm(r.picoProjetado.data)}` : ""}`} cor={corProj(pico)} /></Cartao>
-            <Cartao className="!p-4"><Numero valor={fmt(r.ocupacaoFinal)} rotulo={`pallets no fim do mês · capacidade ${fmt(r.capacidade)}`} /></Cartao>
-          </div>
-          <Cartao>
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">% de ocupação no mês · {sel.nome}</p>
-              <div className="flex flex-wrap gap-4 text-xs text-slate-500">
-                <span className="flex items-center gap-1.5"><i className="inline-block h-0.5 w-5 rounded bg-blue-600" />Realizado</span>
-                <span className="flex items-center gap-1.5"><i className="inline-block h-0.5 w-5 rounded border-t-2 border-dashed border-amber-500" />Projetado</span>
-                <span className="flex items-center gap-1.5"><i className="inline-block h-0.5 w-5 rounded border-t-2 border-dotted border-slate-400" />Projetado antes (dias realizados)</span>
-              </div>
-            </div>
-            {sel.dias == null ? (
-              <p className="py-16 text-center text-slate-500">Carregando os dias…</p>
-            ) : !sel.dias.length ? (
-              <p className="py-16 text-center text-slate-500">Sem dias projetados para esta categoria.</p>
-            ) : (
-              <GraficoProjecao dias={sel.dias} hoje={hoje} />
+      <div className="flex flex-col gap-5">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-[minmax(0,1.3fr)_repeat(4,minmax(0,1fr))]">
+          <Cartao className="!p-4 col-span-2 md:col-span-1">
+            <label className="flex flex-col gap-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Categoria
+              <select value={sel.codigo} onChange={(e) => onCat(e.target.value)}
+                className="h-11 w-full rounded-xl border border-slate-500/20 bg-white px-3 text-base font-semibold normal-case tracking-normal text-slate-900 dark:bg-slate-900 dark:text-slate-100 cursor-pointer">
+                {p.categorias.map((c) => <option key={c.codigo} value={c.codigo}>{c.nome}</option>)}
+              </select>
+            </label>
+            {(r.diasCriticos > 0 || r.diasAtencao > 0) && (
+              <p className="mt-2 text-[13px]">
+                {r.diasCriticos > 0 && <b className="text-rose-600 dark:text-rose-400">{r.diasCriticos} dia(s) crítico(s)</b>}
+                {r.diasCriticos > 0 && r.diasAtencao > 0 && " · "}
+                {r.diasAtencao > 0 && <b className="text-amber-600 dark:text-amber-400">{r.diasAtencao} em atenção</b>}
+              </p>
             )}
           </Cartao>
+          <Cartao className="!p-4"><Numero valor={fmtP(atual)} rotulo={`ocupação hoje${r.dataOcupacaoAtual ? ` · ${ddmm(r.dataOcupacaoAtual)}` : ""}`} cor={corProj(atual)} /></Cartao>
+          <Cartao className="!p-4"><Numero valor={fmtP(fim)} rotulo={`fim do mês${dataFinal ? ` · ${ddmm(dataFinal)}` : ""}`} cor={corProj(fim)} /></Cartao>
+          <Cartao className="!p-4"><Numero valor={fmtP(pico)} rotulo={`pico projetado${r.picoProjetado ? ` · ${ddmm(r.picoProjetado.data)}` : ""}`} cor={corProj(pico)} /></Cartao>
+          <Cartao className="!p-4"><Numero valor={fmt(r.ocupacaoFinal)} rotulo={`pallets no fim do mês · capacidade ${fmt(r.capacidade)}`} /></Cartao>
         </div>
+        <Cartao>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">% de ocupação no mês · {sel.nome}</p>
+            <div className="flex flex-wrap gap-4 text-xs text-slate-500">
+              <span className="flex items-center gap-1.5"><i className="inline-block h-0.5 w-5 rounded bg-blue-600" />Realizado</span>
+              <span className="flex items-center gap-1.5"><i className="inline-block h-0.5 w-5 rounded border-t-2 border-dashed border-amber-500" />Projetado</span>
+              <span className="flex items-center gap-1.5"><i className="inline-block h-0.5 w-5 rounded border-t-2 border-dotted border-slate-400" />Projetado antes (dias realizados)</span>
+            </div>
+          </div>
+          {sel.dias == null ? (
+            <p className="py-24 text-center text-slate-500">Carregando os dias…</p>
+          ) : !sel.dias.length ? (
+            <p className="py-24 text-center text-slate-500">Sem dias projetados para esta categoria.</p>
+          ) : (
+            <GraficoProjecao dias={sel.dias} hoje={hoje} />
+          )}
+        </Cartao>
       </div>
     </>
   );
