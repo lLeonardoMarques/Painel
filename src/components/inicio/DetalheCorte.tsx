@@ -26,7 +26,7 @@ export interface ResumoCorte {
   opcoesPreAnalise: string[];
   dias: { data: string; porPreAnalise: Record<string, number>; caixas: number; faturamento: number | null; percentual: number | null }[];
   itens: { plu: string; descricao: string | null; qtd: number; valor: number; tipo: TipoCorte }[];
-  recorrencia: { plu: string; descricao: string | null; dias: number; ocorrencias: number; qtd: number }[];
+  recorrencia: { plu: string; descricao: string | null; dias: number }[];
 }
 
 const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
@@ -334,8 +334,8 @@ export function DetalheCorte({ cd, cidade, hojeIso, onClose }: { cd: string; cid
                         <tr className="text-slate-500 dark:text-slate-400">
                           <th className={`${th} text-left`}>PLU · Descrição</th>
                           <th className={`${th} text-right`} title="Dias diferentes com corte do item">Dias ▾</th>
-                          <th className={`${th} text-right`} title="Linhas de corte (lojas/pedidos)">Ocorrências</th>
-                          <th className={`${th} text-right`}>Qtd</th>
+                          {/* <th className={`${th} text-right`} title="Linhas de corte (lojas/pedidos)">Ocorrências</th>
+                          <th className={`${th} text-right`}>Qtd</th> */}
                         </tr>
                       </thead>
                       <tbody>
@@ -343,8 +343,8 @@ export function DetalheCorte({ cd, cidade, hojeIso, onClose }: { cd: string; cid
                           <tr key={it.plu} className="border-b border-slate-500/10 hover:bg-slate-500/5">
                             <td className="px-2 py-1.5"><span className="font-mono text-slate-500">{it.plu}</span> · {it.descricao || "—"}</td>
                             <td className="px-2 py-1.5 text-right font-mono font-semibold">{it.dias}</td>
-                            <td className="px-2 py-1.5 text-right font-mono">{fmtQ(it.ocorrencias)}</td>
-                            <td className="px-2 py-1.5 text-right font-mono">{fmtQ(it.qtd)}</td>
+                            {/* <td className="px-2 py-1.5 text-right font-mono">{fmtQ(it.ocorrencias)}</td>
+                            <td className="px-2 py-1.5 text-right font-mono">{fmtQ(it.qtd)}</td> */}
                           </tr>
                         ))}
                         {!r.recorrencia.length && <tr><td colSpan={4} className="px-2 py-6 text-center text-slate-500">Sem cortes.</td></tr>}
